@@ -711,6 +711,14 @@ body.app .car-card b{font:700 1.25rem var(--f-display)}
           </div>
         </div>
         <div class="toggle">
+          <input type="checkbox" id="useFast" checked>
+          <div class="body">
+            <label for="useFast" style="display:block">Au plus rapide</label>
+            <div class="inline">temps perdu par arrêt <input id="stopLoss" type="number" min="0" max="30" value="10" aria-label="Temps perdu par arrêt, en minutes"> min</div>
+            <p class="note">Charge seulement tant que la borne va vite (souvent jusqu'à 60–80 % selon la voiture), quitte à faire un arrêt de plus. Le temps perdu (sortir, se garer, brancher, payer, attente éventuelle) s'ajoute au détour : plus il est grand, moins il y a d'arrêts et plus chaque charge monte haut. Le % ci-dessus reste le maximum.</p>
+          </div>
+        </div>
+        <div class="toggle">
           <input type="checkbox" id="useMinStop" checked>
           <div class="body">
             <label for="useMinStop" style="display:block">Arrêt d'au moins</label>
@@ -944,6 +952,10 @@ body.app .car-card b{font:700 1.25rem var(--f-display)}
 "use strict";
 // ---------- Historique des versions (la plus récente en premier) ----------
 const CHANGELOG=[
+  {v:"2.43", d:"11/12/2026", c:[
+    "Nouvelle option « Au plus rapide » (cochée par défaut) : sur un long trajet, les arrêts ne chargent plus jusqu'à 100 % mais jusqu'au niveau où la borne va encore vite, calculé selon la courbe de charge de la voiture, le détour et le temps perdu par arrêt (10 min par défaut, réglable)",
+    "La dernière charge compare « finir d'un coup » et « un arrêt de plus dans la zone rapide », et garde le plus court",
+    "Sécurité : la charge reste toujours suffisante pour atteindre une borne plus loin au-dessus de la réserve"]},
   {v:"2.42", d:"23/11/2026", c:[
     "Ma voiture : chaque réponse complète de la voiture qui change (portes, alertes, entretien, programmes, charge, position…) est enregistrée dans Firebase (nécessite trajetve_voiture.py 2.39) et consultable jour par jour dans Historique",
     "Sauvegarde : contient aussi ces données complètes et le journal du PC ; trajet en cours et tâches planifiées lisibles dans le fichier"]},
@@ -1526,7 +1538,7 @@ function applyDriving(R,p){
 // ---------- Simulation ----------
 function simulate(R,C,p){
   const n=R.km.length, kDet=p.kDet, pct=k=>k/p.cap*100, endKm=R.km[n-1], E=R.E;
-  const DET_KMH=40;
+  const DET_KMH=40, FAST_OVH=p.stopLoss??10;      // minutes perdues à chaque arrêt en plus de la charge
   const arr=Math.max(p.arrival,p.floor);            // % visé à l'arrivée
   const ceil=p.useTarget ? p.target : 100;          // plafond de charge
   let i=0, soc=p.socStart, t=0, chargeSec=0, driveSec=0, pauseSec=0, kwh=0, tRef=0, wpi=0, costTot=0, kwhCharged=0;
@@ -1675,9 +1687,39 @@ function simulate(R,C,p){
     const remSec=R.sec[n-1]-R.sec[c.idx];
     const need=arr+pct(E[n-1]-E[c.idx]+c.det*kDet)+2;               // de quoi finir avec le % souhaité
     const finishInTime=!p.useTime || remSec<=p.maxMin*60*1.1;
-    const lastLeg = need<=ceil && finishInTime;
+    let lastLeg = need<=ceil && finishInTime;
+    // « Au plus rapide » : on ne charge que dans la zone où la borne va vite.
+    // Niveau optimal = celui qui minimise (temps d'arrêt + temps perdu à s'arrêter) par % gagné,
+    // en partant du niveau auquel on arrive d'habitude à la borne suivante.
+    const chF=chOf(c), lowArr=p.useSoc ? Math.max(p.socTrig,p.floor) : p.floor;
+    const stopMin=m=>p.useMinStop ? Math.max(m,p.minStop) : m;
+    const lostMin=FAST_OVH + 2*c.det/DET_KMH*60;          // se garer, brancher, payer + détour aller-retour
+    let fastS=null;
+    if(p.fast){
+      let best=Infinity; fastS=ceil;
+      for(let S=Math.ceil(lowArr)+10; S<=ceil; S++){
+        const v=(stopMin(chargeMinutes(lowArr,S,chF,p.cap))+lostMin)/(S-lowArr);
+        if(v<best-1e-9){ best=v; fastS=S; }
+      }
+      // dernière charge : finir d'un coup si l'on doit monter haut, ou faire un arrêt de plus dans la zone rapide ?
+      if(lastLeg && need>fastS+3){
+        const one=stopMin(chargeMinutes(soc,Math.ceil(need),chF,p.cap));
+        const two=stopMin(chargeMinutes(soc,fastS,chF,p.cap)) + lostMin + stopMin(chargeMinutes(lowArr,Math.min(100,lowArr+need-fastS+2),chF,p.cap));
+        if(two<one-3 && C.some(x=>x.km>c.km+20 && fastS-pct(E[x.idx]-E[c.idx]+(c.det+x.det)*kDet)>=p.floor+1)) lastLeg=false;
+      }
+    }
     let socOut;
     if(lastLeg) socOut=Math.max(soc, Math.ceil(need));
+    else if(p.fast){
+      const nextIdx=idxAfter(c.idx,p.maxMin*60);
+      const needNext=lowArr+pct(E[nextIdx]-E[c.idx]+c.det*kDet)+2;
+      let S=fastS;
+      // jamais moins que ce qu'il faut pour atteindre une borne plus loin (au moins 20 km) au-dessus de la réserve
+      const reach=x=>x.km>c.km+20 && S-pct(E[x.idx]-E[c.idx]+(c.det+x.det)*kDet)>=p.floor+1;
+      while(S<ceil && need>S && !C.some(reach)) S++;
+      if(p.useTime && !finishInTime) S=Math.min(S, Math.max(Math.ceil(needNext), soc));
+      socOut=Math.max(soc, Math.min(ceil, Math.ceil(Math.min(S,need))));
+    }
     else if(p.useTarget) socOut=Math.max(soc, p.target);
     else {
       // sans cible : assez pour finir, ou, si la règle de temps impose un autre arrêt, assez pour atteindre ce prochain arrêt
@@ -1938,7 +1980,7 @@ function drawChart(curve,p,totalKm){
 }
 
 // ---------- Formulaire ----------
-const FIELDS=["from","to","socStart","car","c90","c130","cap","dcmax","acmax","useTime","maxMin","useSoc","socTrig","floor","useTarget","target","useMinStop","minStop","radius","unknownKW","showAll","arrival","ocmKey","timeTol","timeTolLo","socTolLo","socTolHi","usePmax","pmax","priceDef","stayHw","loss","useCarSoc","useSoh"];
+const FIELDS=["from","to","socStart","car","c90","c130","cap","dcmax","acmax","useTime","maxMin","useSoc","socTrig","floor","useTarget","target","useMinStop","minStop","radius","unknownKW","showAll","arrival","ocmKey","timeTol","timeTolLo","socTolLo","socTolHi","usePmax","pmax","priceDef","stayHw","loss","useCarSoc","useSoh","useFast","stopLoss"];
 const radioVal=name=>+(document.querySelector(`input[name="${name}"]:checked`)?.value||0);
 const pminVal=()=>radioVal("pmin");
 const RADIOS=["pmin","hw","season"];
@@ -2274,7 +2316,7 @@ function updateSums(){
   const nv=readVias().filter(x=>x.q).length; set("trajet",`${v("from")||"?"} → ${nv?nv+" étape"+(nv>1?"s":"")+" → ":""}${v("to")||"?"} · ${v("socStart")} % → ${v("arrival")} %`);
   set("voiture",`${CARS[v("car")]?.n||"Personnalisé"} · ${v("cap")} kWh · pertes ${v("loss")||0} %`);
   set("conduite",`${radioVal("hw")} km/h · ${{1:"été",1.1:"mi-saison",1.25:"hiver"}[radioVal("season")]||""}`);
-  set("regles",[on("useTime")?`toutes les ${v("maxMin")} min (−${v("timeTolLo")||0}/+${v("timeTol")||0})`:"", on("useSoc")?`à ${v("socTrig")} % (±${v("socTolLo")||0}/${v("socTolHi")||0})`:"", on("useTarget")?`jusqu'à ${v("target")} %`:"juste assez", on("usePmax")?`≤ ${v("pmax")} €/kWh`:""].filter(Boolean).join(" · "));
+  set("regles",[on("useTime")?`toutes les ${v("maxMin")} min (−${v("timeTolLo")||0}/+${v("timeTol")||0})`:"", on("useSoc")?`à ${v("socTrig")} % (±${v("socTolLo")||0}/${v("socTolHi")||0})`:"", on("useTarget")?`jusqu'à ${v("target")} %`:"juste assez", on("useFast")?"au plus rapide":"", on("usePmax")?`≤ ${v("pmax")} €/kWh`:""].filter(Boolean).join(" · "));
   setTimeout(()=>{ try{ quickSums(); }catch(e){} },0);
   set("bornes",`${radioVal("pmin")?radioVal("pmin")+" kW+":"toutes"}${$("stayHw").checked?" · aires d'autoroute":""} · ${opsSel.mode==="all"?"tous opérateurs":opsSel.list.length+" opérateur(s)"}`);
 }
@@ -3118,7 +3160,7 @@ $("f").addEventListener("submit", async e=>{
   const p={curve:($("car").value!=="0" && CARS[$("car").value]?.curve) || null, socStart:num("socStart"),c90:num("c90"),c130:num("c130"),hw:radioVal("hw"),season:radioVal("season"),cap:num("cap"),dcmax:num("dcmax"),acmax:num("acmax"),
     useTime:$("useTime").checked,usePmax:$("usePmax").checked,pmax:parseFloat($("pmax").value)||0,prio:prio.slice(),ov:stopOv,force:stopForce,priceOf,isPref:c=>prefOps.includes(opOf(c)),maxMin:num("maxMin"),timeTolHi:parseFloat($("timeTol").value)||0,timeTolLo:parseFloat($("timeTolLo").value)||0,socTolLo:parseFloat($("socTolLo").value)||0,socTolHi:parseFloat($("socTolHi").value)||0,useSoc:$("useSoc").checked,socTrig:num("socTrig"),
     floor:num("floor"),target:num("target"),minStop:num("minStop")||0,arrival:num("arrival"),
-    useTarget:$("useTarget").checked,useMinStop:$("useMinStop").checked,pmin:pminVal(),radius:num("radius"),unknownKW:num("unknownKW"),
+    useTarget:$("useTarget").checked,fast:$("useFast").checked,stopLoss:Math.max(0,parseFloat($("stopLoss").value)||0),useMinStop:$("useMinStop").checked,pmin:pminVal(),radius:num("radius"),unknownKW:num("unknownKW"),
     dep:$("dep").value?new Date($("dep").value):new Date()};
   for(const [k,v] of Object.entries(p)) if(typeof v==="number" && !isFinite(v)) return setStatus("Un champ numérique est vide ou invalide.",true);
   if($("useSoh").checked){ const h=curHealth(); if(h) p.cap=p.cap*h/100; }
