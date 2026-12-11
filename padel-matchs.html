@@ -4,6 +4,22 @@
 <!--
   PADEL MATCHS — Historique des versions
   ─────────────────────────────────────────
+  v1.19 — 2026-12-11
+    "Varier les partenaires" (et "Manche suivante", qui l'utilise) : nouveau
+    critère prioritaire. Deux joueurs qui ont fait équipe ensemble au cours des
+    4 dernières semaines (les 28 jours qui précèdent la date de la séance,
+    manches déjà jouées ou déjà programmées ce jour-là comprises) ne sont
+    remis ensemble que si c'est inévitable avec les joueurs présents. Le
+    nombre de duos "récents" est d'abord minimisé sur l'ensemble des équipes
+    (recherche exhaustive, pas un tirage glouton qui pouvait s'enfermer dans
+    une impasse alors qu'une solution existait), puis le critère précédent
+    (duos les moins souvent formés depuis le début) départage, puis le hasard.
+    Le message sous le bouton indique si tous les duos sont nouveaux ou, sinon,
+    lesquels ont déjà joué ensemble récemment. Au-delà de 20 joueurs présents,
+    retour à l'ancien tirage glouton (la recherche exhaustive deviendrait
+    trop lourde). Les matchs d'une autre date ne comptent que s'ils ont un
+    score (un match prévu mais jamais joué n'est pas un partenariat).
+
   v1.18 — 2026-10-20
     Étape 3 "Équipes" : nouveau bouton "⇄ Intervertir 2 joueurs". On touche un
     joueur d'une équipe puis un joueur d'une autre équipe : ils échangent leur
@@ -427,7 +443,7 @@ const FIREBASE_CONFIG = {
 firebase.initializeApp(FIREBASE_CONFIG);
 const db = firebase.firestore();
 
-const APP_VERSION = 'v1.18';
+const APP_VERSION = 'v1.19';
 const APP_VERSION_DATE = '2026-10-20';
 document.getElementById('app-version').textContent = APP_VERSION + ' — ' + APP_VERSION_DATE;
 const docRef = db.collection("padel").doc("tracker");
@@ -1149,33 +1165,119 @@ function formTeamsBalanced() {
     : 'Équilibrage basé sur les jeux gagnés/match, tous matchs confondus.';
 }
 
+// Fenêtre "récente" pour éviter de remettre les mêmes duos : les 28 jours qui
+// précèdent la date de la séance + la séance elle-même (manches précédentes).
+const RECENT_PARTNER_DAYS = 28;
+function isoMinusDays(iso, days) {
+  const d = new Date(iso + 'T12:00:00');
+  d.setDate(d.getDate() - days);
+  const pad = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
+// Ensemble des duos (clé "A||B", noms triés) formés dans la fenêtre. Un match
+// d'une autre date doit avoir un score (réellement joué) ; ceux de la date
+// elle-même comptent même sans score (programme de la manche en cours).
+function recentPartnerPairs(date) {
+  const set = new Set();
+  if (!date) return set;
+  const from = isoMinusDays(date, RECENT_PARTNER_DAYS);
+  (state.matches || []).forEach(m => {
+    if (!m.sessionDate || m.sessionDate < from || m.sessionDate > date) return;
+    if (m.sessionDate !== date && !Array.isArray(m.score)) return;
+    [m.team1, m.team2].forEach(t => {
+      const pl = [...new Set((t || []))];
+      if (pl.length === 2) set.add(pl.slice().sort().join('||'));
+    });
+  });
+  return set;
+}
+const pairKey = (a, b) => [a, b].sort().join('||');
+
+// Meilleur appariement parfait de `players` (nombre pair) : coût minimal par
+// programmation dynamique sur sous-ensembles (n <= 20). cost(a,b) = nombre.
+function bestPairing(players, cost) {
+  const n = players.length;
+  const full = (1 << n) - 1;
+  const dp = new Float64Array(full + 1).fill(Infinity);
+  const pick = new Int32Array(full + 1).fill(-1);
+  dp[0] = 0;
+  for (let mask = 0; mask < full; mask++) {
+    if (dp[mask] === Infinity) continue;
+    let i = 0;
+    while (mask & (1 << i)) i++;              // plus petit joueur pas encore placé
+    for (let j = i + 1; j < n; j++) {
+      if (mask & (1 << j)) continue;
+      const nm = mask | (1 << i) | (1 << j);
+      const c = dp[mask] + cost(players[i], players[j]);
+      if (c < dp[nm]) { dp[nm] = c; pick[nm] = (i << 8) | j; }
+    }
+  }
+  const pairs = [];
+  let mask = full;
+  while (mask) {
+    const pk = pick[mask];
+    const i = pk >> 8, j = pk & 255;
+    pairs.push([players[i], players[j]]);
+    mask &= ~((1 << i) | (1 << j));
+  }
+  return pairs;
+}
+
 function formTeamsVariedPartners() {
   let avail = availablePlayers();
   if (avail.length < 2) return;
 
+  const date = document.getElementById('session-select').value;
+  const recent = recentPartnerPairs(date);
   const noHistory = !(state.matches && state.matches.length);
-  // Glouton : à chaque étape, associe le joueur restant avec celui avec qui il
-  // a le moins souvent fait équipe par le passé (aléatoire en cas d'égalité).
-  while (avail.length >= 2) {
-    const p1 = avail[Math.floor(Math.random() * avail.length)];
-    const rest = avail.filter(p => p !== p1);
-    let best = null, bestCount = Infinity;
-    rest.forEach(p2 => {
-      const c = partnerCount(p1, p2);
-      if (c < bestCount) { bestCount = c; best = [p2]; }
-      else if (c === bestCount) { best.push(p2); }
-    });
-    const p2 = best[Math.floor(Math.random() * best.length)];
-    teams.push({ id: Date.now()+Math.random(), players: [p1, p2] });
-    avail = avail.filter(p => p !== p1 && p !== p2);
+  let leftover = null;
+  let pairs = [];
+
+  if (avail.length <= 20) {
+    // Nombre impair : le joueur sans équipe est tiré au hasard (comme avant), puis
+    // on apparie les autres de façon optimale.
+    const pool = avail.slice();
+    if (pool.length % 2 === 1) leftover = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+    // Coût = (duo récent ? énorme : 0) + nb de fois formé depuis le début + petit
+    // aléa (< 0,01 par duo, jamais de quoi inverser un écart d'une unité).
+    const jitter = {};
+    pool.forEach(a => pool.forEach(b => { if (a < b) jitter[pairKey(a, b)] = Math.random() * 0.01; }));
+    const cost = (a, b) => (recent.has(pairKey(a, b)) ? 1e6 : 0) + partnerCount(a, b) + (jitter[pairKey(a, b)] || 0);
+    pairs = bestPairing(pool, cost);
+  } else {
+    // Très grand groupe : ancien tirage glouton (duos les moins formés d'abord),
+    // en écartant les duos récents tant qu'il reste un autre choix.
+    const pool = avail.slice();
+    while (pool.length >= 2) {
+      const p1 = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+      let best = [], bestC = Infinity;
+      pool.forEach(p2 => {
+        const c = (recent.has(pairKey(p1, p2)) ? 1e6 : 0) + partnerCount(p1, p2);
+        if (c < bestC) { bestC = c; best = [p2]; } else if (c === bestC) best.push(p2);
+      });
+      const p2 = best[Math.floor(Math.random() * best.length)];
+      pool.splice(pool.indexOf(p2), 1);
+      pairs.push([p1, p2]);
+    }
+    if (pool.length === 1) leftover = pool[0];
   }
+
+  pairs.forEach(pr => teams.push({ id: Date.now() + Math.random(), players: pr }));
   pendingSelection = [];
   renderTeams();
   persistTeamSetups();
-  if (avail.length === 1) toast('⚠️ ' + avail[0] + ' reste sans équipe (nombre impair)');
-  document.getElementById('strategy-hint').textContent = noHistory
-    ? 'Aucun historique de matchs trouvé — équivaut à un tirage au hasard pour cette fois.'
-    : 'Priorité aux duos qui ont le moins souvent joué ensemble par le passé.';
+  if (leftover) toast('⚠️ ' + leftover + ' reste sans équipe (nombre impair)');
+
+  const again = pairs.filter(pr => recent.has(pairKey(pr[0], pr[1])));
+  const hint = document.getElementById('strategy-hint');
+  if (noHistory) {
+    hint.textContent = 'Aucun historique de matchs trouvé — équivaut à un tirage au hasard pour cette fois.';
+  } else if (!again.length) {
+    hint.textContent = 'Aucun de ces duos n’a joué ensemble ces ' + (RECENT_PARTNER_DAYS / 7) + ' dernières semaines ; en plus, priorité aux duos les moins souvent formés depuis le début.';
+  } else {
+    hint.textContent = '⚠️ ' + again.length + ' duo' + (again.length > 1 ? 's ont' : ' a') + ' déjà joué ensemble ces ' + (RECENT_PARTNER_DAYS / 7)
+      + ' dernières semaines, inévitable avec les joueurs présents : ' + again.map(pr => pr.join(' + ')).join(' ; ') + '.';
+  }
 }
 
 // Manche suivante : vide juste la composition d'équipes EN COURS pour
