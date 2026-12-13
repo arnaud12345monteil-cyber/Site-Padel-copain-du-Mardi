@@ -185,7 +185,7 @@ h2{font-size:15px;margin:0 0 10px;font-weight:600}
   <div class="card">
     <h2>Importer un fichier</h2>
     <div class="row">
-      <input type="file" id="fileCsv" accept=".csv,text/csv,.txt" class="hidden">
+      <input type="file" id="fileCsv" class="hidden">
       <button class="btn primary" id="btnCsv">Importer un CSV OMRON</button>
       <label class="row" style="font-size:13px"><input type="radio" name="imode" value="merge" checked> Fusionner</label>
       <label class="row" style="font-size:13px"><input type="radio" name="imode" value="replace"> Remplacer tout</label>
@@ -220,7 +220,7 @@ h2{font-size:15px;margin:0 0 10px;font-weight:600}
     <div class="row">
       <button class="btn" id="btnExpJson">Exporter la sauvegarde (.json)</button>
       <button class="btn" id="btnExpCsv">Exporter en CSV</button>
-      <input type="file" id="fileJson" accept=".json,application/json" class="hidden">
+      <input type="file" id="fileJson" class="hidden">
       <button class="btn" id="btnImpJson">Restaurer un fichier .json</button>
     </div>
     <p class="hint">Le .json contient toutes les mesures ; il permet de tout restaurer sur un autre appareil.</p>
@@ -260,16 +260,14 @@ h2{font-size:15px;margin:0 0 10px;font-weight:600}
    (Console Firebase > Paramètres du projet > Vos applications > Web)
    ===================================================================== */
 const firebaseConfig = {
-  apiKey: "AIzaSyC0CQFaB45sIbnJ-aEAuH2sWoJz7NBUmbw",
-  authDomain: "tension-fb3e1.firebaseapp.com",
-  projectId: "tension-fb3e1",
-  storageBucket: "tension-fb3e1.firebasestorage.app",
-  messagingSenderId: "584072811625",
-  appId: "1:584072811625:web:16ba4ac5646d68d9273ef8",
-  measurementId: "G-4Y05QCY1P6"
+  apiKey: "A_REMPLACER",
+  authDomain: "A_REMPLACER.firebaseapp.com",
+  projectId: "A_REMPLACER",
+  storageBucket: "A_REMPLACER.appspot.com",
+  messagingSenderId: "A_REMPLACER",
+  appId: "A_REMPLACER"
 };
-
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.0.1';
 
 /* ---------- utilitaires ---------- */
 const $ = s => document.querySelector(s);
@@ -645,6 +643,7 @@ $('#snaps').addEventListener('click', e=>{
 /* ---------- export ---------- */
 function openModal(html){ $('#modalBox').innerHTML=html; $('#modal').classList.remove('hidden'); }
 function closeModal(){ $('#modal').classList.add('hidden'); }
+window.closeModal = closeModal;
 $('#modal').addEventListener('click', e=>{ if(e.target.id==='modal') closeModal(); });
 async function offerFile(filename, data){
   try{
@@ -685,24 +684,47 @@ $('#btnExpCsv').onclick = ()=>{
 const needUser = () => { if (!user){ toast('Connecte-toi d\'abord.'); return false; } return true; };
 $('#btnCsv').onclick=()=>{ if(needUser()) $('#fileCsv').click(); };
 $('#btnImpJson').onclick=()=>{ if(needUser()) $('#fileJson').click(); };
+function importReport(total, skipped, added, replace){
+  const byDay = {};
+  added.forEach(m=>{ byDay[m.d]=(byDay[m.d]||0)+1; });
+  const days = Object.keys(byDay).sort().reverse();
+  const hidden = added.filter(m=>!inRange(m.d)).length;
+  const lines = days.slice(0,12).map(d=>`<li>${dayName(d)} ${fmtD(d)} : ${byDay[d]} mesure${byDay[d]>1?'s':''}</li>`).join('');
+  openModal(`<h2>Import terminé</h2>
+    <p>${total} mesure${total>1?'s':''} lue${total>1?'s':''} dans le fichier${skipped?`, ${skipped} ligne(s) illisible(s)`:''}.<br>
+    ${replace ? `<b>${added.length}</b> mesures enregistrées (remplacement complet).` : `<b>${added.length}</b> nouvelle${added.length>1?'s':''}, ${total-added.length} déjà présente${total-added.length>1?'s':''}.`}</p>
+    ${lines?`<ul style="margin:0 0 10px;padding-left:18px">${lines}${days.length>12?'<li>…</li>':''}</ul>`:''}
+    ${hidden?`<p style="color:var(--c-h2)">${hidden} de ces mesures sont en dehors du filtre de dates actuel (${ui.from?fmtD(ui.from):'…'} → ${ui.to?fmtD(ui.to):'…'}) et n'apparaissent pas dans les courbes ni la liste.</p>`:''}
+    <p class="hint" id="impSync">Envoi vers Firebase…</p>
+    <div class="row" style="justify-content:flex-end">${hidden?'<button class="btn" id="impClear">Retirer le filtre de dates</button>':''}<button class="btn primary" id="impOk">OK</button></div>`);
+  $('#impOk').onclick=closeModal;
+  if (hidden) $('#impClear').onclick=()=>{ ui.from=''; ui.to=''; lsSet('tension_ui',ui); syncUI(); render(); closeModal(); };
+}
+function setImpSync(txt, bad){ const el=$('#impSync'); if(el){ el.textContent=txt; if(bad) el.style.color='var(--c-h2)'; } }
 $('#fileCsv').onchange = async e=>{
   const f=e.target.files[0]; e.target.value=''; if(!f) return;
-  try{
-    const {out, skipped} = parseOmron(await f.text());
-    const list = dedupe(out);
-    if (!list.length) return toast('Aucune mesure reconnue dans ce fichier.');
-    const replace = document.querySelector('input[name=imode]:checked').value==='replace';
-    const extra = skipped?` · ${skipped} ligne(s) ignorée(s)`:'';
-    if (replace){
-      const go = ()=>{ replaceAll(list).catch(()=>{}); toast(`${list.length} mesures importées${extra}.`); };
-      if (state.measures.length) confirmBox(`Remplacer les ${state.measures.length} mesures actuelles par les ${list.length} du fichier ?`, go); else go();
-    } else {
-      const ids = new Set(state.measures.map(m=>m.id));
-      const add = list.filter(m=>!ids.has(m.id));
-      if (add.length) writeMeasures(add).catch(()=>{});
-      toast(`${add.length} mesure${add.length>1?'s':''} ajoutée${add.length>1?'s':''}${extra}.`);
-    }
-  }catch(err){ toast('Import impossible : '+err.message); }
+  let text;
+  try{ text = await f.text(); }catch(err){ return toast('Lecture du fichier impossible.'); }
+  let parsed;
+  try{ parsed = parseOmron(text); }catch(err){ return openModal(`<h2>Import impossible</h2><p>${esc(err.message)}</p><p class="hint">Fichier : ${esc(f.name)} (${f.size} octets)</p><div class="row" style="justify-content:flex-end"><button class="btn primary" onclick="closeModal()">OK</button></div>`); }
+  const list = dedupe(parsed.out);
+  if (!list.length) return toast('Aucune mesure reconnue dans ce fichier.');
+  const replace = document.querySelector('input[name=imode]:checked').value==='replace';
+  const run = (toWrite, job) => {
+    importReport(list.length, parsed.skipped, toWrite, replace);
+    if (!toWrite.length && !replace){ setImpSync('Rien de nouveau à envoyer.'); return; }
+    const slow = setTimeout(()=>setImpSync('Enregistré sur l\'appareil, envoi en attente du réseau.'), 4000);
+    job().then(()=>{ clearTimeout(slow); setImpSync('Synchronisé avec Firebase.'); })
+         .catch(err=>{ clearTimeout(slow); setImpSync(fbError(err), true); });
+  };
+  if (replace){
+    const go = ()=>run(list, ()=>replaceAll(list));
+    if (state.measures.length) confirmBox(`Remplacer les ${state.measures.length} mesures actuelles par les ${list.length} du fichier ?`, go); else go();
+  } else {
+    const ids = new Set(state.measures.map(m=>m.id));
+    const add = list.filter(m=>!ids.has(m.id));
+    run(add, ()=>writeMeasures(add));
+  }
 };
 $('#fileJson').onchange = async e=>{
   const f=e.target.files[0]; e.target.value=''; if(!f) return;

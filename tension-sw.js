@@ -1,6 +1,6 @@
 // Service worker de l'appli Tension. Portée limitée à ./tension* : n'interfère pas avec les autres sites du dépôt.
 const PREFIX = 'tension-';
-const CACHE = PREFIX + 'v2.0.0';
+const CACHE = PREFIX + 'v2.0.1';
 const SHELL = ['tension.html', 'tension-chart.umd.min.js', 'tension-firebase.js', 'tension-manifest.webmanifest',
   'tension-icon-192.png', 'tension-icon-512.png', 'tension-icon-maskable-512.png', 'tension-apple-touch-icon.png'];
 
