@@ -4,6 +4,18 @@
 <!--
   PADEL MATCHS — Historique des versions
   ─────────────────────────────────────────
+  v1.20 — 2026-12-14
+    Le message "ces duos ont déjà joué ensemble ces 4 dernières semaines"
+    (sous les boutons de formation d'équipes) disparaissait dès qu'on quittait
+    l'onglet puis qu'on revenait : il n'était écrit qu'au moment du clic. Il
+    est maintenant recalculé à partir des équipes affichées à chaque
+    affichage (retour sur l'onglet, changement de date, rechargement,
+    échange de 2 joueurs, équipes composées à la main ou autrement que par
+    "Varier les partenaires"), dans une ligne à part sous le message de
+    stratégie. Un match du même jour ne compte comme "déjà joué ensemble" que
+    s'il vient d'une manche précédente (le programme des équipes actuelles
+    n'est pas compté contre elles-mêmes).
+
   v1.19 — 2026-12-11
     "Varier les partenaires" (et "Manche suivante", qui l'utilise) : nouveau
     critère prioritaire. Deux joueurs qui ont fait équipe ensemble au cours des
@@ -395,6 +407,7 @@
         <button class="btn secondary" id="swap-btn" onclick="toggleSwapMode()" style="display:none">⇄ Intervertir 2 joueurs</button>
       </div>
       <div class="hint" id="strategy-hint"></div>
+      <div class="hint" id="recent-hint"></div>
       <div class="hint" id="swap-hint" style="display:none"></div>
     </div>
 
@@ -443,7 +456,7 @@ const FIREBASE_CONFIG = {
 firebase.initializeApp(FIREBASE_CONFIG);
 const db = firebase.firestore();
 
-const APP_VERSION = 'v1.19';
+const APP_VERSION = 'v1.20';
 const APP_VERSION_DATE = '2026-10-20';
 document.getElementById('app-version').textContent = APP_VERSION + ' — ' + APP_VERSION_DATE;
 const docRef = db.collection("padel").doc("tracker");
@@ -959,6 +972,7 @@ function renderTeams() {
   renderAvailableGrid();
   document.getElementById('generate-btn').disabled = teams.length < 2;
   renderSwapUi();
+  try { renderRecentHint(); } catch (e) { console.error('renderRecentHint:', e); }
 }
 
 // ── Intervertir 2 joueurs de 2 équipes, sans toucher au programme ─────────────
@@ -1193,6 +1207,44 @@ function recentPartnerPairs(date) {
 }
 const pairKey = (a, b) => [a, b].sort().join('||');
 
+// Duos des équipes ACTUELLES qui ont déjà fait équipe dans la fenêtre récente.
+// Contrairement à recentPartnerPairs (utilisée à la formation), on ignore ici les
+// matchs du jour dont les deux côtés sont des équipes actuelles : ce sont les
+// matchs programmés POUR ces équipes, pas un partenariat antérieur.
+function recentRepeatsForTeams(date, teamsArr) {
+  const res = [];
+  if (!date || !teamsArr.length) return res;
+  const cur = new Set(teamsArr.filter(t => t.players.length === 2).map(t => pairKey(t.players[0], t.players[1])));
+  const from = isoMinusDays(date, RECENT_PARTNER_DAYS);
+  const past = new Set();
+  (state.matches || []).forEach(m => {
+    if (!m.sessionDate || m.sessionDate < from || m.sessionDate > date) return;
+    const sides = [m.team1, m.team2].map(t => [...new Set(t || [])]).filter(t => t.length === 2).map(t => pairKey(t[0], t[1]));
+    if (m.sessionDate === date) {
+      if (sides.length === 2 && sides.every(k => cur.has(k))) return; // programme des équipes actuelles
+    } else if (!Array.isArray(m.score)) {
+      return;                                                           // match prévu mais jamais joué
+    }
+    sides.forEach(k => past.add(k));
+  });
+  teamsArr.forEach(t => { if (t.players.length === 2 && past.has(pairKey(t.players[0], t.players[1]))) res.push(t.players); });
+  return res;
+}
+
+function renderRecentHint() {
+  const el = document.getElementById('recent-hint');
+  if (!el) return;
+  const date = document.getElementById('session-select').value;
+  const weeks = RECENT_PARTNER_DAYS / 7;
+  if (!teams.length || !(state.matches && state.matches.length)) { el.textContent = ''; return; }
+  const again = recentRepeatsForTeams(date, teams);
+  el.textContent = again.length
+    ? '⚠️ ' + again.length + ' duo' + (again.length > 1 ? 's ont' : ' a') + ' déjà joué ensemble ces ' + weeks + ' dernières semaines : '
+        + again.map(pr => pr.join(' + ')).join(' ; ') + '.'
+    : '✓ Aucun de ces duos n\u2019a joué ensemble ces ' + weeks + ' dernières semaines.';
+  el.style.color = again.length ? 'var(--warn, #ffb347)' : '';
+}
+
 // Meilleur appariement parfait de `players` (nombre pair) : coût minimal par
 // programmation dynamique sur sous-ensembles (n <= 20). cost(a,b) = nombre.
 function bestPairing(players, cost) {
@@ -1268,16 +1320,10 @@ function formTeamsVariedPartners() {
   persistTeamSetups();
   if (leftover) toast('⚠️ ' + leftover + ' reste sans équipe (nombre impair)');
 
-  const again = pairs.filter(pr => recent.has(pairKey(pr[0], pr[1])));
-  const hint = document.getElementById('strategy-hint');
-  if (noHistory) {
-    hint.textContent = 'Aucun historique de matchs trouvé — équivaut à un tirage au hasard pour cette fois.';
-  } else if (!again.length) {
-    hint.textContent = 'Aucun de ces duos n’a joué ensemble ces ' + (RECENT_PARTNER_DAYS / 7) + ' dernières semaines ; en plus, priorité aux duos les moins souvent formés depuis le début.';
-  } else {
-    hint.textContent = '⚠️ ' + again.length + ' duo' + (again.length > 1 ? 's ont' : ' a') + ' déjà joué ensemble ces ' + (RECENT_PARTNER_DAYS / 7)
-      + ' dernières semaines, inévitable avec les joueurs présents : ' + again.map(pr => pr.join(' + ')).join(' ; ') + '.';
-  }
+  document.getElementById('strategy-hint').textContent = noHistory
+    ? 'Aucun historique de matchs trouvé — équivaut à un tirage au hasard pour cette fois.'
+    : 'Priorité aux duos qui n\u2019ont pas joué ensemble ces ' + (RECENT_PARTNER_DAYS / 7) + ' dernières semaines, puis aux duos les moins souvent formés depuis le début.';
+  renderRecentHint(); // les équipes sont déjà à l'écran : on recalcule le détail
 }
 
 // Manche suivante : vide juste la composition d'équipes EN COURS pour
