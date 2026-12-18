@@ -229,6 +229,9 @@ select{min-width:0;max-width:100%}
 .nearctl .np input[type=range]{width:100%}
 .nearctl .np select{font:12px var(--f-body);padding:3px}
 .nearctl .np .nmsg{color:#4a5566;line-height:1.35}
+.nearctl .np label.nchk{display:flex!important;gap:7px;align-items:center;justify-content:flex-start;font-weight:600;margin:0}
+.nearctl .np label.nchk input{width:auto!important;min-height:0!important;margin:0;flex:none}
+.nearctl .np label.nchk span{flex:1;text-align:left}
 .nearctl .np .nrow{display:flex;gap:6px}
 .nearctl .np .nrow button{flex:1;font:600 12px var(--f-body);padding:5px;border:1px solid #ccd3dd;background:#fff;border-radius:4px;cursor:pointer}
 .leaflet-container.nearpick{cursor:crosshair}
@@ -969,6 +972,10 @@ body.app .car-card b{font:700 1.25rem var(--f-display)}
 "use strict";
 // ---------- Historique des versions (la plus récente en premier) ----------
 const CHANGELOG=[
+  {v:"2.45", d:"18/12/2026", c:[
+    "Bornes autour d'un point : étiquettes directement sur la carte (puissance, distance, opérateur), comme pour les autres bornes d'un arrêt ; case « Étiquettes sur la carte » pour revenir aux simples points (étiquettes limitées aux 40 plus proches)",
+    "Le bouton vert replie ou rouvre le panneau (nombre de bornes et rayon affichés quand il est replié) ; sur téléphone, il se replie tout seul après le choix du point",
+    "Le cadrage laisse de la place au panneau pour que le cercle ne soit pas caché"]},
   {v:"2.44", d:"18/12/2026", c:[
     "Carte : bouton « Bornes autour d'un point ». Touche la carte (ou clic droit / appui long n'importe quand) pour afficher toutes les bornes autour de ce point, sans trajet, avec un rayon réglable de 1 à 50 km et un filtre de puissance",
     "Bornes colorées selon la puissance, distance et lien Maps dans la bulle ; rayon et puissance gardés d'une visite à l'autre"]},
@@ -1861,17 +1868,22 @@ function initMap(){
           <span class="nmsg">Touche la carte à l'endroit voulu (ou clic droit / appui long n'importe quand).</span>
           <label><span>Rayon : <b class="nr">10 km</b></span><input type="range" class="nrad" min="1" max="50" step="1" value="10"></label>
           <label><span>Puissance minimale</span><select class="npmin"><option value="0">Toutes</option><option value="22">22 kW et plus</option><option value="50">50 kW et plus</option><option value="100">100 kW et plus</option><option value="150">150 kW et plus</option></select></label>
+          <label class="nchk"><input type="checkbox" class="nlab" checked><span>Étiquettes sur la carte</span></label>
           <div class="nrow"><button type="button" class="nmove">Changer de point</button><button type="button" class="nclose">Fermer</button></div>
         </div>`;
       L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
       const q=c=>d.querySelector(c);
-      try{ const sv=JSON.parse(localStorage.getItem("trajetve-near")||"{}"); if(sv.r) q(".nrad").value=sv.r; if(sv.p!=null) q(".npmin").value=sv.p; }catch(e){}
+      try{ const sv=JSON.parse(localStorage.getItem("trajetve-near")||"{}"); if(sv.r) q(".nrad").value=sv.r; if(sv.p!=null) q(".npmin").value=sv.p; if(sv.l===false) q(".nlab").checked=false; }catch(e){}
       q(".nr").textContent=q(".nrad").value+" km";
-      q(".nbtn").addEventListener("click",()=>{ if(near.open) nearClose(); else { nearOpen(); nearPick(true); } });
+      q(".nbtn").addEventListener("click",()=>{
+        if(!near.open){ nearOpen(); nearPick(true); return; }
+        if(!near.pt){ nearClose(); return; }
+        const np=q(".np"); np.hidden=!np.hidden; nearHead(); });
       q(".nmove").addEventListener("click",()=>nearPick(true));
       q(".nclose").addEventListener("click",nearClose);
       q(".nrad").addEventListener("input",()=>{ q(".nr").textContent=q(".nrad").value+" km"; nearSave(); if(near.pt){ nearCircle(); clearTimeout(near.tm); near.tm=setTimeout(nearLoad,350); } });
       q(".npmin").addEventListener("change",()=>{ nearSave(); if(near.pt) nearLoad(); });
+      q(".nlab").addEventListener("change",()=>{ nearSave(); nearDraw(); });
       this._d=d; return d; } });
   nearCtl=new NearCtl({position:"topright"}).addTo(map);
   map.on("click",e=>{ if(near.picking) nearSet(e.latlng); });
@@ -1887,11 +1899,21 @@ function initMap(){
 const near={open:false,picking:false,pt:null,circle:null,data:null,tm:null,seq:0};
 const nq=c=>nearCtl?._d?.querySelector(c);
 const nearR=()=>+nq(".nrad").value, nearP=()=>+nq(".npmin").value;
-function nearSave(){ try{ localStorage.setItem("trajetve-near",JSON.stringify({r:nearR(),p:nearP()})); }catch(e){} }
+function nearSave(){ try{ localStorage.setItem("trajetve-near",JSON.stringify({r:nearR(),p:nearP(),l:nq(".nlab").checked})); }catch(e){} }
 function nearMsg(t){ const m=nq(".nmsg"); if(m) m.textContent=t; }
-function nearOpen(){ near.open=true; nq(".np").hidden=false; nq(".nbtn").classList.add("on"); nq(".nbtn").textContent="⌖ Bornes autour d'un point"; }
+function nearHead(){ const b=nq(".nbtn"); if(!b) return; const min=nq(".np").hidden && near.open;
+  b.textContent = !near.open ? "⌖ Bornes autour d'un point" : min ? `⌖ ${near.count??""} borne${near.count>1?"s":""} · ${nearR()} km ▾` : "⌖ Bornes autour d'un point ▴";
+  b.title = near.open && near.pt ? (min?"Afficher les réglages":"Réduire le panneau") : "Afficher les bornes autour d'un point de la carte"; }
+function nearOpen(){ near.open=true; nq(".np").hidden=false; nq(".nbtn").classList.add("on"); nearHead(); }
+// cadrage du cercle en laissant de la place au panneau (à droite sur grand écran, en haut sur téléphone)
+function nearFit(){
+  if(!near.circle) return;
+  const el=nearCtl._d, mc=map.getContainer().getBoundingClientRect(), r=el.getBoundingClientRect(), wide=mc.width>600;
+  const opt = wide ? {paddingTopLeft:[20,20], paddingBottomRight:[r.width+30,20]} : {paddingTopLeft:[20, r.bottom-mc.top+12], paddingBottomRight:[20,20]};
+  map.fitBounds(near.circle.getBounds(),{...opt,maxZoom:14});
+}
 function nearPick(on){ near.picking=on; map.getContainer().classList.toggle("nearpick",on); if(on) nearMsg("Touche la carte à l'endroit voulu."); }
-function nearClose(){ near.open=false; nearPick(false); near.pt=null; near.data=null; near.seq++; nearLayer.clearLayers(); near.circle=null; nq(".np").hidden=true; nq(".nbtn").classList.remove("on"); }
+function nearClose(){ near.count=null; near.open=false; nearPick(false); near.pt=null; near.data=null; near.seq++; nearLayer.clearLayers(); near.circle=null; nq(".np").hidden=true; nq(".nbtn").classList.remove("on"); nearHead(); }
 function nearCircle(){
   if(!near.pt) return;
   if(near.circle) near.circle.setRadius(nearR()*1000);
@@ -1901,7 +1923,9 @@ function nearSet(ll){
   nearPick(false); near.pt=ll; near.data=null; nearLayer.clearLayers(); near.circle=null;
   L.marker(ll,{icon:L.divIcon({className:"",html:'<div class="npt"></div>',iconSize:[18,18],iconAnchor:[9,9]}),zIndexOffset:900})
     .bindPopup(`<b>Point choisi</b><br>${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}<br><a href="https://www.google.com/maps/search/?api=1&query=${ll.lat},${ll.lng}" target="_blank" rel="noopener">ouvrir dans Maps</a>`).addTo(nearLayer);
-  nearCircle(); near.fit=true; map.fitBounds(near.circle.getBounds(),{padding:[20,20],maxZoom:14}); nearLoad();
+  // sur téléphone, le panneau se replie pour laisser voir la carte (le bouton vert le rouvre)
+  if(map.getContainer().clientWidth<=600){ nq(".np").hidden=true; nearHead(); }
+  nearCircle(); nearFit(); nearLoad();
 }
 // rectangle englobant le cercle, arrondi pour profiter du cache (7 jours)
 function nearBox(ll,r){
@@ -1936,18 +1960,26 @@ function nearDraw(){
   const found=near.data.list.map(c=>({...c, d:hav(ll.lat,ll.lng,c.lat,c.lon)}))
     .filter(c=>c.d<=r && !["private","no"].includes(c.access) && (!pmin || (c.kw!=null ? c.kw>=pmin : (pmin<=22 || c.dc && pmin<=50))))
     .sort((a,b)=>a.d-b.d);
-  for(const c of found){
+  const LAB_MAX=40, labOn=nq(".nlab").checked, NCOL={k150:"#0d8a5f",k50:"#1f4fd8",kac:"#6b7685"};
+  const dTxt=d=>d<1?Math.round(d*1000)+" m":d.toFixed(1).replace(".",",")+" km";
+  found.forEach((c,ix)=>{
     const k=kwOf(c), cls=c.dc && k>=150 ? "k150" : c.dc ? "k50" : "kac";
     const gm=`https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lon}`;
-    L.marker([c.lat,c.lon],{nb:1, icon:L.divIcon({className:"",html:`<div class="nb ${cls}"></div>`,iconSize:[14,14],iconAnchor:[7,7]})})
-      .bindTooltip(`${esc(c.name)} · ${c.kw?Math.round(c.kw)+" kW":c.dc?"rapide":"normale"}`)
-      .bindPopup(`<b>${esc(c.name)}</b><br>${esc([c.operator, c.kw?Math.round(c.kw)+" kW":(c.dc?"courant continu, puissance inconnue":"puissance inconnue"), c.sockets?.join(", ")].filter(Boolean).join(" · "))}<br>à ${c.d<1?Math.round(c.d*1000)+" m":c.d.toFixed(1).replace(".",",")+" km"} à vol d'oiseau${c.desc?`<br><small>${esc(c.desc)}</small>`:""}<br><a href="${gm}" target="_blank" rel="noopener">ouvrir dans Maps</a>`)
+    const pw=c.kw?Math.round(c.kw)+" kW":c.dc?"rapide":"? kW";
+    const op=(c.operator||"").length>16 ? c.operator.slice(0,15)+"…" : (c.operator||"");
+    const icon = labOn && ix<LAB_MAX
+      ? L.divIcon({className:"altico",iconSize:null,iconAnchor:[0,0],html:`<div class="altpin" style="--c:${NCOL[cls]}">${pw}<small>${dTxt(c.d)}${op?" · "+esc(op):""}</small></div>`})
+      : L.divIcon({className:"",html:`<div class="nb ${cls}"></div>`,iconSize:[14,14],iconAnchor:[7,7]});
+    L.marker([c.lat,c.lon],{nb:1, icon, zIndexOffset:1000-ix})
+      .bindTooltip(`<b>${esc(c.name)}</b><br>${esc([c.operator,pw].filter(Boolean).join(" · "))} · ${dTxt(c.d)}`,{direction:"top",offset:[0,-14],opacity:.97,className:"maptip"})
+      .bindPopup(`<b>${esc(c.name)}</b><br>${esc([c.operator, c.kw?Math.round(c.kw)+" kW":(c.dc?"courant continu, puissance inconnue":"puissance inconnue"), c.sockets?.join(", ")].filter(Boolean).join(" · "))}<br>à ${dTxt(c.d)} à vol d'oiseau${c.desc?`<br><small>${esc(c.desc)}</small>`:""}<br><a href="${gm}" target="_blank" rel="noopener">ouvrir dans Maps</a>`)
       .addTo(nearLayer);
-  }
+  });
   const fast=found.filter(c=>c.dc).length;
-  nearMsg(found.length ? `${found.length} borne${found.length>1?"s":""} à moins de ${r} km, dont ${fast} rapide${fast>1?"s":""} (vert : 150 kW et plus, bleu : rapide, gris : normale).${near.data.src==="osm"?" Source : OpenStreetMap (Open Charge Map indisponible).":""}`
+  nearMsg(found.length ? `${found.length} borne${found.length>1?"s":""} à moins de ${r} km, dont ${fast} rapide${fast>1?"s":""} (vert : 150 kW et plus, bleu : rapide, gris : normale).${labOn && found.length>LAB_MAX?` Étiquettes sur les ${LAB_MAX} plus proches.`:""}${near.data.src==="osm"?" Source : OpenStreetMap (Open Charge Map indisponible).":""}`
                         : `Aucune borne à moins de ${r} km${pmin?` avec ${pmin} kW et plus`:""}. Agrandis le rayon ou baisse la puissance.`);
-  if(!map.getBounds().contains(near.circle.getBounds())) map.fitBounds(near.circle.getBounds(),{padding:[20,20],maxZoom:14});
+  near.count=found.length; nearHead();
+  if(!map.getBounds().contains(near.circle.getBounds())) nearFit();
 }
 const pinIcon=(cls,txt,lab)=>L.divIcon({className:"",html:`<div class="pin ${cls}">${txt}</div>${lab?`<div class="plab">${lab}</div>`:""}`,iconSize:[26,26],iconAnchor:[13,13]});
 const ALT_FL={pmin:"puissance sous le minimum",op:"opérateur exclu",price:"prix au-dessus du max",aire:"hors aire d'autoroute",sens:"aire dans l'autre sens de circulation"};
