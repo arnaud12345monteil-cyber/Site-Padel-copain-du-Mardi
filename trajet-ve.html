@@ -972,6 +972,8 @@ body.app .car-card b{font:700 1.25rem var(--f-display)}
 "use strict";
 // ---------- Historique des versions (la plus récente en premier) ----------
 const CHANGELOG=[
+  {v:"2.47", d:"20/12/2026", c:[
+    "Autres bornes possibles : les étiquettes affichent l'heure d'arrivée à la borne (depuis le départ), comme la borne retenue, au lieu du temps de route depuis le dernier arrêt qui prêtait à confusion. La bulle et la liste donnent l'écart avec la borne retenue (ex. −14 min) et gardent le temps de route depuis le dernier arrêt"]},
   {v:"2.46", d:"20/12/2026", c:[
     "« Au plus rapide » regarde maintenant jusqu'à l'arrivée : à chaque arrêt, il compare le temps de cette charge avec celui des arrêts qui resteront à faire, au lieu de viser toujours le même niveau. Fini l'arrêt complet (15 min + temps perdu) en fin de trajet pour quelques % qu'on aurait pu prendre à l'arrêt précédent",
     "Conséquence visible : choisir une borne plus tôt dans « Autres bornes possibles » ne rallonge plus le trajet que du temps réellement dû (charge plus lente à batterie plus haute)"]},
@@ -1692,14 +1694,14 @@ function simulate(R,C,p){
     const softFloor=Math.max(2,p.floor-10);
     const altsSrc=(p.Call||pool).filter(x=>x.id!==c.id && x.km>R.km[i]+1 && Math.abs(x.km-c.km)<=150 && socAt(x)>=softFloor);
     const c0=c;   // borne choisie automatiquement (avant un éventuel choix manuel)
-    const altOf=(x,fl,extra)=>({good:[...(extra||[]),...goodFlag(x)], id:x.id, name:x.name, operator:x.operator||"", kw:x.kw, eff:Math.round(effKW(x)), price:pr(x), km:x.km, dkm:Math.round(x.km-c0.km), drive:Math.round(driveFromRef(x)), soc:Math.round(socAt(x)), onAire:!!x.onAire, lat:x.lat, lon:x.lon, flags:fl});
+    const altOf=(x,fl,extra)=>({good:[...(extra||[]),...goodFlag(x)], id:x.id, name:x.name, operator:x.operator||"", kw:x.kw, eff:Math.round(effKW(x)), price:pr(x), km:x.km, dkm:Math.round(x.km-c0.km), drive:Math.round(driveFromRef(x)), tArr:Math.round(t+R.sec[x.idx]-R.sec[i]+x.det/DET_KMH*3600), soc:Math.round(socAt(x)), onAire:!!x.onAire, lat:x.lat, lon:x.lon, flags:fl});
     const alts=altsSrc.map(x=>{ const fl=[...(x.flags||[]), ...winFlag(x)]; return {x, fl, sc:score(x)+fl.length*0.5}; })
       .sort((u,v)=>u.sc-v.sc)
       // les 12 meilleures, plus les 8 meilleures sur aire et les 8 meilleures hors aire (pour le filtre local)
       // 12 meilleures + 8 sur aire + 8 hors aire + les 4 premières plus loin et les 4 premières plus tôt que la borne retenue
       .filter((o,k,arr)=> k<12 || arr.filter(y=>!!y.x.onAire===!!o.x.onAire).indexOf(o)<8
                           || arr.filter(y=>(y.x.km>c.km)===(o.x.km>c.km)).indexOf(o)<4)
-      .map(({x,fl})=>({good:goodFlag(x), id:x.id, name:x.name, operator:x.operator||"", kw:x.kw, eff:Math.round(effKW(x)), price:pr(x), km:x.km, dkm:Math.round(x.km-c.km), drive:Math.round(driveFromRef(x)), soc:Math.round(socAt(x)), onAire:!!x.onAire, lat:x.lat, lon:x.lon, flags:fl}));
+      .map(({x,fl})=>({good:goodFlag(x), id:x.id, name:x.name, operator:x.operator||"", kw:x.kw, eff:Math.round(effKW(x)), price:pr(x), km:x.km, dkm:Math.round(x.km-c.km), drive:Math.round(driveFromRef(x)), tArr:Math.round(t+R.sec[x.idx]-R.sec[i]+x.det/DET_KMH*3600), soc:Math.round(socAt(x)), onAire:!!x.onAire, lat:x.lat, lon:x.lon, flags:fl}));
     // Borne choisie à la main depuis la feuille de route
     let forced=false;
     const fid=(p.force||{})[c.id];
@@ -2079,7 +2081,7 @@ function render(res,p,a,b){
         ${s.forced?`<p class="note">Borne choisie à la main. <button type="button" class="swap" data-unforce="${esc(s.origId)}">Revenir au choix automatique</button></p>`:""}
         ${(()=>{ const na=(s.alts||[]).filter(x=>x.onAire).length, nh=(s.alts||[]).length-na;
           return (s.alts||[]).length ? `<div class="altf" role="group" aria-label="Filtrer les bornes"><button type="button" data-altf="all">Toutes (${s.alts.length})</button><button type="button" data-altf="aire" ${na?"":"disabled"}>Sur aire (${na})</button><button type="button" data-altf="hors" ${nh?"":"disabled"}>Hors aire (${nh})</button></div>` : ""; })()}
-        <ul class="altlist">${(s.alts||[]).map((x,ai)=>`<li data-aire="${x.onAire?1:0}" data-ai="${ai}" title="Voir sur la carte"><div><b>${esc(x.name)}</b><span>${[x.operator, (x.kw?Math.round(x.kw)+" kW":"kW inconnu")+(x.eff&&x.kw&&x.eff<x.kw?` (${x.eff} pour ta voiture)`:""), fmtPrice(x.price)+"/kWh", (x.dkm>0?"+":"")+x.dkm+" km", x.drive+" min de route", "arrivée "+x.soc+" %", x.onAire?"sur aire":""].filter(Boolean).map(esc).join(" · ")}</span>
+        <ul class="altlist">${(s.alts||[]).map((x,ai)=>`<li data-aire="${x.onAire?1:0}" data-ai="${ai}" title="Voir sur la carte"><div><b>${esc(x.name)}</b><span>${[x.operator, (x.kw?Math.round(x.kw)+" kW":"kW inconnu")+(x.eff&&x.kw&&x.eff<x.kw?` (${x.eff} pour ta voiture)`:""), fmtPrice(x.price)+"/kWh", (x.dkm>0?"+":"")+x.dkm+" km", x.tArr!=null?"arrivée "+at(x.tArr)+" ("+(x.tArr<s.t?"":"+")+Math.round((x.tArr-s.t)/60)+" min)":"", x.drive+" min de route depuis le dernier arrêt", "arrivée "+x.soc+" %", x.onAire?"sur aire":""].filter(Boolean).map(esc).join(" · ")}</span>
           <span class="altfl">${(x.good||[]).map(g=>`<i class="ok${g==="orig"?" orig":""}">${esc(altGoodTxt(g))}</i>`).join("")}${x.id===cheapId?'<i class="ok">la moins chère</i>':""}${x.id===fastId?'<i class="ok">la plus rapide</i>':""}${x.flags.length?x.flags.map(f=>`<i>${esc(altFlagTxt(f))}</i>`).join(""):'<i class="ok">respecte tes réglages</i>'}</span></div>
           <button type="button" class="mini" data-force="${esc(s.origId)}|${esc(x.id)}">Choisir</button></li>`).join("")}</ul></details>` : "";
       html+=li(at(s.t),"charge",`<h3>Arrêt ${k} · ${esc(c.name)}</h3><p>${esc([c.operator,c.sockets.join(", ")].filter(Boolean).join(" · "))}</p><p>${s.pause?`Pause de ${Math.round(s.dur)} min (règle de temps), pas de recharge nécessaire, départ à ${at(s.t+s.dur*60)}`:s.dur<1?"Pause libre, aucune charge nécessaire":`Arrêt de ${Math.round(s.dur)} min, départ à ${at(s.t+s.dur*60)}`}${s.lastLeg?" · charge juste suffisante pour finir":""} · <a href="${gm}" target="_blank" rel="noopener">ouvrir dans Maps</a></p><div class="chips">${chips.join("")}</div>${adj}${altHtml}`);
@@ -3167,17 +3169,17 @@ function showAlts(det){
   if(allLayer) layers.removeLayer(allLayer);   // on masque les autres bornes pour ne garder que la liste
   const pts=[[st.c.lat,st.c.lon]];
   const prevLeg=lastRun.res.steps[+det.dataset.si-1]?.type==="drive" ? lastRun.res.steps[+det.dataset.si-1] : null;
-  L.marker([st.c.lat,st.c.lon],{zIndexOffset:1500,icon:L.divIcon({className:"altico",iconSize:null,iconAnchor:[0,0],html:`<div class="altpin sel" style="--c:#0d8a5f">${st.forced?"choisie":"retenue"} · ${st.c.kw?Math.round(st.c.kw)+" kW":""}<small>${Math.round(st.socIn)} %${prevLeg?" · "+fmtH(prevLeg.sec):""}</small></div>`})})
-    .bindTooltip(`<b>Borne retenue</b><br>${esc(st.c.name)}<br>Arrivée avec ${Math.round(st.socIn)} %`,{direction:"top",offset:[0,-14],opacity:.97,className:"maptip"})
+  L.marker([st.c.lat,st.c.lon],{zIndexOffset:1500,icon:L.divIcon({className:"altico",iconSize:null,iconAnchor:[0,0],html:`<div class="altpin sel" style="--c:#0d8a5f">${st.forced?"choisie":"retenue"} · ${st.c.kw?Math.round(st.c.kw)+" kW":""}<small>${Math.round(st.socIn)} % · ${clockAt(st.t)}</small></div>`})})
+    .bindTooltip(`<b>Borne retenue</b><br>${esc(st.c.name)}<br>Arrivée à <b>${clockAt(st.t)}</b> avec ${Math.round(st.socIn)} %${prevLeg?`<br>${fmtH(prevLeg.sec)} de route depuis l'étape précédente`:""}`,{direction:"top",offset:[0,-14],opacity:.97,className:"maptip"})
     .addTo(altLayer);
   st.alts.forEach((x,ai)=>{
     if(x.lat==null) return;
     if((altFilter==="aire" && !x.onAire) || (altFilter==="hors" && x.onAire)) { altMarkers[ai]=null; return; }
     const isOrig=(x.good||[]).includes("orig");
     const col=isOrig?"#1f4fd8":x.flags.length?"#b4570a":"#0d8a5f";
-    const lab=`${isOrig?"origine · ":""}${x.kw?Math.round(x.kw)+" kW":"? kW"}<small>${x.soc} % · ${x.dkm>0?"+":""}${x.dkm} km · ${fmtH(x.drive*60)}</small>`;
+    const lab=`${isOrig?"origine · ":""}${x.kw?Math.round(x.kw)+" kW":"? kW"}<small>${x.soc} % · ${x.dkm>0?"+":""}${x.dkm} km · ${x.tArr!=null?clockAt(x.tArr):fmtH(x.drive*60)}</small>`;
     const info=`<b>${esc(x.name)}</b><br>${esc([x.operator,(x.kw?Math.round(x.kw)+" kW"+(x.eff&&x.eff<x.kw?` (${x.eff} pour ta voiture)`:""):"puissance inconnue"),fmtPrice(x.price)+"/kWh",x.onAire?"sur aire":""].filter(Boolean).join(" · "))}`
-      + `<br>Arrivée avec <b>${x.soc} %</b> · ${x.dkm>0?"+":""}${x.dkm} km par rapport à la borne retenue<br>${fmtH(x.drive*60)} de route depuis le dernier arrêt`
+      + `<br>Arrivée${x.tArr!=null?` à <b>${clockAt(x.tArr)}</b>`:""} avec <b>${x.soc} %</b> · ${x.dkm>0?"+":""}${x.dkm} km par rapport à la borne retenue${x.tArr!=null?` (${x.tArr<st.t?"":"+"}${Math.round((x.tArr-st.t)/60)} min)`:""}<br>${fmtH(x.drive*60)} de route depuis le dernier arrêt`
       + `<br>${(x.good||[]).map(g=>`<span style="color:#0d8a5f">${esc(altGoodTxt(g))}</span>`).concat(x.flags.map(f=>`<span style="color:#b4570a">${esc(altFlagTxt(f))}</span>`)).join(" · ") || '<span style="color:#0d8a5f">respecte tes réglages</span>'}`;
     const m=L.marker([x.lat,x.lon],{zIndexOffset:1400,icon:L.divIcon({className:"altico",iconSize:null,iconAnchor:[0,0],html:`<div class="altpin" style="--c:${col}">${lab}</div>`})})
       .bindTooltip(info,{direction:"top",offset:[0,-14],opacity:.97,className:"maptip"})
