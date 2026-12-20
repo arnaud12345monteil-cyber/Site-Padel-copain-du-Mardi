@@ -972,6 +972,9 @@ body.app .car-card b{font:700 1.25rem var(--f-display)}
 "use strict";
 // ---------- Historique des versions (la plus récente en premier) ----------
 const CHANGELOG=[
+  {v:"2.46", d:"20/12/2026", c:[
+    "« Au plus rapide » regarde maintenant jusqu'à l'arrivée : à chaque arrêt, il compare le temps de cette charge avec celui des arrêts qui resteront à faire, au lieu de viser toujours le même niveau. Fini l'arrêt complet (15 min + temps perdu) en fin de trajet pour quelques % qu'on aurait pu prendre à l'arrêt précédent",
+    "Conséquence visible : choisir une borne plus tôt dans « Autres bornes possibles » ne rallonge plus le trajet que du temps réellement dû (charge plus lente à batterie plus haute)"]},
   {v:"2.45", d:"18/12/2026", c:[
     "Bornes autour d'un point : étiquettes directement sur la carte (puissance, distance, opérateur), comme pour les autres bornes d'un arrêt ; case « Étiquettes sur la carte » pour revenir aux simples points (étiquettes limitées aux 40 plus proches)",
     "Le bouton vert replie ou rouvre le panneau (nombre de bornes et rayon affichés quand il est replié) ; sur téléphone, il se replie tout seul après le choix du point",
@@ -1721,19 +1724,23 @@ function simulate(R,C,p){
     const chF=chOf(c), lowArr=p.useSoc ? Math.max(p.socTrig,p.floor) : p.floor;
     const stopMin=m=>p.useMinStop ? Math.max(m,p.minStop) : m;
     const lostMin=FAST_OVH + 2*c.det/DET_KMH*60;          // se garer, brancher, payer + détour aller-retour
+    // On compare, pour chaque niveau de sortie possible, le temps de cet arrêt + celui des arrêts qu'il faudra encore faire
+    // (chacun en arrivant vers le seuil habituel, avec le temps perdu à s'arrêter). On garde le total le plus court.
+    // Ça évite de s'arrêter à 73 % pour devoir refaire un arrêt complet 100 km avant l'arrivée juste pour quelques %.
     let fastS=null;
     if(p.fast){
-      let best=Infinity; fastS=ceil;
-      for(let S=Math.ceil(lowArr)+10; S<=ceil; S++){
-        const v=(stopMin(chargeMinutes(lowArr,S,chF,p.cap))+lostMin)/(S-lowArr);
+      const futLost=FAST_OVH+2, span=ceil-lowArr;
+      const future=x=>{ if(x<=0.5) return 0; if(span<5) return Infinity;
+        const k0=Math.ceil(x/span); let b=Infinity;
+        for(let k=k0;k<=k0+3;k++) b=Math.min(b, k*(futLost+stopMin(chargeMinutes(lowArr,lowArr+x/k,chF,p.cap))));
+        return b; };
+      let best=Infinity; const sMin=Math.max(Math.ceil(soc)+1, Math.ceil(lowArr)+5), sMax=Math.min(ceil, Math.ceil(need));
+      fastS=sMax;
+      for(let S=sMin; S<=sMax; S++){
+        const v=stopMin(chargeMinutes(soc,S,chF,p.cap)) + future(need-S);
         if(v<best-1e-9){ best=v; fastS=S; }
       }
-      // dernière charge : finir d'un coup si l'on doit monter haut, ou faire un arrêt de plus dans la zone rapide ?
-      if(lastLeg && need>fastS+3){
-        const one=stopMin(chargeMinutes(soc,Math.ceil(need),chF,p.cap));
-        const two=stopMin(chargeMinutes(soc,fastS,chF,p.cap)) + lostMin + stopMin(chargeMinutes(lowArr,Math.min(100,lowArr+need-fastS+2),chF,p.cap));
-        if(two<one-3 && C.some(x=>x.km>c.km+20 && fastS-pct(E[x.idx]-E[c.idx]+(c.det+x.det)*kDet)>=p.floor+1)) lastLeg=false;
-      }
+      lastLeg = finishInTime && fastS>=need-0.5;
     }
     let socOut;
     if(lastLeg) socOut=Math.max(soc, Math.ceil(need));
