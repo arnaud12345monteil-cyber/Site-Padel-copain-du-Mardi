@@ -4,7 +4,7 @@
   "description": "Suivi des présences, inscriptions, matchs et classements",
   "start_url": "./Padel-tracke-firebase.html",
   "scope": "./",
-  "id": "padel-groupe2",
+  "id": "Map",
   "display": "standalone",
   "background_color": "#0d0f0e",
   "theme_color": "#0d0f0e",
