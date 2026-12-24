@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<!--
+  Padel Inscription — version du kit « groupe 2 », indépendante du site d'origine.
+  Réglages du groupe : config.js.
+
+  HISTORIQUE DES VERSIONS DE CE KIT
+  ─────────────────────────────────
+  v1.0 — 2026-12-24
+    Version initiale, dérivée de padel-inscription v1.13 (site d'origine, 24/12/2026).
+    À partir d'ici, ce fichier évolue seul : ajouter ici une entrée par modification
+    et mettre à jour APP_VERSION et APP_VERSION_DATE plus bas.
+-->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Padel — Mon inscription</title>
+<!-- PWA : appli installable (icône unique, lancement plein écran) -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0d0f0e">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+<link rel="icon" href="icons/icon-512.png" type="image/png" sizes="512x512">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Padel">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d0f0e; --surface: #131612; --surface2: #1a1e1b; --border: #2a2f2b;
+    --accent: #b8f53c; --accent2: #3cffa0; --text: #e8ede9; --muted: #687068;
+    --danger: #ff4f4f; --orange: #ff8c1a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text); font-family: 'DM Mono', monospace; font-size: 13px;
+    min-height: 100vh; padding: 24px 16px 60px;
+  }
+  .wrap { max-width: 560px; margin: 0 auto; }
+  header { text-align: center; margin-bottom: 28px; }
+  header h1 { font-family: 'Bebas Neue', sans-serif; font-size: 34px; letter-spacing: 4px; color: var(--accent); line-height: 1; }
+  header p { font-size: 11px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin-top: 6px; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 24px; }
+  .field { margin-bottom: 18px; }
+  label { display: block; font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  select, input[type="password"], input[type="text"] {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+    font-family: 'DM Mono', monospace; font-size: 14px; padding: 12px 14px; border-radius: 4px; outline: none;
+    transition: border-color 0.15s;
+  }
+  select:focus, input:focus { border-color: var(--accent); }
+  .hint { font-size: 10px; color: var(--muted); margin-top: 8px; line-height: 1.6; }
+  .btn {
+    width: 100%; background: var(--accent); color: #06110a; border: none; border-radius: 4px;
+    font-family: 'Bebas Neue', sans-serif; font-size: 18px; letter-spacing: 2px;
+    padding: 14px; cursor: pointer; margin-top: 6px; transition: opacity 0.2s;
+  }
+  .btn:hover { opacity: 0.85; }
+  .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  .btn.leave { background: var(--surface2); color: var(--danger); border: 1px solid var(--danger); }
+  .btn.join { background: var(--accent); color: #06110a; }
+  .error-msg { color: var(--danger); font-size: 11px; margin-top: 10px; display: none; }
+
+  .who-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; gap: 10px; flex-wrap: wrap; }
+  .who-bar .name { font-size: 13px; }
+  .who-bar .name b { color: var(--accent); }
+  .who-bar a { color: var(--muted); font-size: 11px; letter-spacing: 1px; cursor: pointer; text-decoration: underline; }
+  .who-left { display: flex; align-items: center; gap: 10px; }
+  .who-actions { display: flex; gap: 12px; margin-top: 3px; }
+  .who-actions a { font-size: 10px; }
+
+  .session-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-bottom: 16px; }
+  .ns-date { font-family: 'Bebas Neue', sans-serif; font-size: 24px; color: var(--text); letter-spacing: 1px; line-height: 1; }
+  .ns-time { font-family: 'DM Mono', monospace; font-size: 13px; color: var(--muted); letter-spacing: 0.5px; margin-left: 5px; }
+  .ns-label { font-size: 10px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin-top: 4px; }
+  .spots-box { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 16px; text-align: center; }
+  .spots-box .big { font-family: 'Bebas Neue', sans-serif; font-size: 32px; line-height: 1; }
+  .spots-box .cap { font-size: 9px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin-top: 2px; }
+  .players-title { font-size: 9px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin: 16px 0 8px; }
+  /* Tuile carrée : la photo (ou la couleur de repli) remplit le carré, le nom
+     du joueur est affiché en dessous, en dehors de la tuile. */
+  .chip { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; width: 72px; margin: 0 6px 6px 0; vertical-align: top; }
+  .chip .avatar-square { position: relative; width: 72px; height: 72px; background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; transition: transform 0.18s ease; cursor: pointer; }
+  /* Souris/trackpad : zoom au survol. */
+  @media (hover: hover) and (pointer: fine) {
+    .chip:hover .avatar-square { transform: scale(1.6); z-index: 5; box-shadow: 0 4px 16px rgba(0,0,0,0.5); }
+  }
+  /* Tactile (et fallback universel) : zoom au tap, piloté en JS via .is-zoomed
+     (un appui sur la tuile bascule la classe, un appui ailleurs la retire —
+     voir le gestionnaire "click" délégué sur document). */
+  .chip.is-zoomed .avatar-square { transform: scale(1.6); z-index: 5; box-shadow: 0 4px 16px rgba(0,0,0,0.5); }
+  .chip.me .avatar-square { border-color: var(--accent); border-width: 2px; }
+  .chip .chip-name { font-family: 'Bebas Neue', sans-serif; font-size: 16px; line-height: 1.15; text-align: center; color: var(--text); max-width: 72px; overflow-wrap: break-word; word-break: break-word; text-transform: uppercase; letter-spacing: 0.5px; }
+  .chip.me .chip-name { color: var(--accent); }
+  .court-badge { display: inline-block; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 16px; text-align: center; margin: 0 8px 8px 0; }
+  .court-badge .num { font-family: 'Bebas Neue', sans-serif; font-size: 22px; color: var(--orange); letter-spacing: 1px; }
+  .empty-state { text-align: center; color: var(--muted); font-size: 12px; padding: 40px 20px; }
+  .loading-state { text-align: center; color: var(--muted); font-size: 12px; padding: 40px 20px; }
+  @media (max-width: 360px) {
+    header h1 { font-size: 28px; letter-spacing: 2px; }
+    .card { padding: 18px; }
+    .session-card { padding: 16px; }
+  }
+
+  /* ── Navigation d'appli — partagée entre les 4 pages de l'appli unifiée ── */
+  .app-nav { position: sticky; top: 0; z-index: 200; display: flex; align-items: center; height: 40px; gap: 2px; background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 8px; overflow-x: auto; margin: -24px -16px 24px; }
+  .app-nav a { display: flex; align-items: center; gap: 6px; padding: 11px 14px; font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; white-space: nowrap; transition: color .15s, border-color .15s; }
+  .app-nav a:hover { color: var(--text); }
+  .app-nav a.current { color: var(--accent); border-bottom-color: var(--accent); cursor: default; }
+  .app-nav a.app-nav-admin { display: none; }
+  .app-nav a.app-nav-admin.show { display: flex; }
+  .app-nav-right { margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 0 8px; flex-shrink: 0; }
+  #install-btn { display: none; background: rgba(184,245,60,0.08); border: 1px solid var(--accent); color: var(--accent); font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 1px; padding: 5px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+  #install-btn:hover { background: rgba(184,245,60,0.16); }
+
+  /* ── Modale (une seule, pour les instructions d'installation iOS) ── */
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 300; align-items: center; justify-content: center; padding: 20px; }
+  .modal-overlay.open { display: flex; }
+  .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 24px; width: 100%; max-width: 360px; }
+  .modal h2 { font-family: 'Bebas Neue', sans-serif; font-size: 22px; color: var(--accent); margin-bottom: 16px; letter-spacing: 1px; }
+</style>
+</head>
+<body>
+
+<nav class="app-nav">
+  <a href="Padel-tracke-firebase.html">🏠 Suivi</a>
+  <a href="padel-inscription.html" class="current">📝 Inscription</a>
+  <a href="padel-matchs.html" class="app-nav-admin">🎾 Matchs</a>
+  <a href="padel-bots.html" class="app-nav-admin">🤖 Bots</a>
+  <div class="app-nav-right">
+    <button id="install-btn" onclick="onInstallBtnClick()">📲 Installer</button>
+  </div>
+</nav>
+<div class="modal-overlay" id="install-ios-modal">
+  <div class="modal">
+    <h2>Installer l'application</h2>
+    <div style="font-size:13px;line-height:1.9;color:var(--text)">
+      Sur iPhone/iPad, Safari ne permet pas d'installer une appli en un clic — il faut passer par le menu Partage :
+      <ol style="margin:12px 0 0 20px;padding:0">
+        <li>Appuie sur <b>􀈂 Partager</b> en bas de l'écran (ou en haut, selon le modèle)</li>
+        <li>Fais défiler et choisis <b>« Sur l'écran d'accueil »</b></li>
+        <li>Appuie sur <b>« Ajouter »</b> en haut à droite</li>
+      </ol>
+    </div>
+    <button class="btn" style="margin-top:20px" onclick="document.getElementById('install-ios-modal').classList.remove('open')">Compris</button>
+  </div>
+</div>
+<span id="app-version" style="position:fixed;top:50px;right:10px;color:var(--muted);font-size:9px;letter-spacing:1px;z-index:50"></span>
+<div class="wrap">
+  <header>
+    <h1 id="app-title">PADEL</h1>
+    <p>Inscription aux prochaines séances</p>
+  </header>
+
+  <!-- Écran de connexion -->
+  <div id="login-screen">
+    <div class="card">
+      <div class="field">
+        <label>Ton nom</label>
+        <select id="login-name"><option value="">— Sélectionne ton nom —</option></select>
+      </div>
+      <div class="field">
+        <label>Ton code (4 chiffres ou plus)</label>
+        <input type="password" id="login-pin" inputmode="numeric" placeholder="••••" autocomplete="off">
+        <div class="hint">Première utilisation ? Le code que tu tapes devient le tien — retiens-le, tu en auras besoin la prochaine fois.</div>
+      </div>
+      <button class="btn" id="login-btn" onclick="doLogin()" disabled>Continuer</button>
+      <div class="error-msg" id="login-error"></div>
+    </div>
+  </div>
+
+  <!-- Écran principal (une fois connecté) -->
+  <div id="main-screen" style="display:none">
+    <div class="who-bar">
+      <div class="who-left">
+        <span id="who-avatar"></span>
+        <div>
+          <div class="name">Connecté : <b id="who-name"></b></div>
+          <div class="who-actions">
+            <a onclick="triggerAvatarPicker()">📷 Changer ma photo</a>
+            <a onclick="removeMyAvatar()" id="remove-avatar-link" style="display:none">🗑️ Retirer ma photo</a>
+          </div>
+        </div>
+      </div>
+      <a onclick="logout()">Changer de joueur</a>
+    </div>
+    <input type="file" id="avatar-file-input" accept="image/*" style="display:none" onchange="onAvatarFileChosen(this.files[0])">
+    <div id="sessions-container"><div class="loading-state">Chargement des séances...</div></div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script>
+/* ── Configuration du groupe ─────────────────────────────────────────────
+   Les valeurs propres à un groupe (base Firebase, nom, jour de séance, mot de
+   passe admin, présence du bot) se règlent dans config.js, pas ici. Sans
+   config.js, ce sont les valeurs ci-dessous qui s'appliquent.               */
+(function () {
+  /*CFG-DEFAULTS*/
+  var DEFAULTS = {
+    groupName: 'Padel',
+    headerTitle: 'LE RDV PADEL',
+    sessionLabel: 'Séance de padel',
+    sessionWeekday: 2,
+    clubLabel: '',
+    bot: false,
+    adminPassword: '',
+    requireAdminPassword: true,
+    collection: 'padel',
+    docId: 'tracker',
+    storagePrefix: 'g2_'
+  };
+  /*END-CFG-DEFAULTS*/
+  var c = window.PADEL_CONFIG = Object.assign({}, DEFAULTS, window.PADEL_CONFIG || {});
+  // Préfixe des clés du navigateur (localStorage) : évite toute interférence avec un autre
+  // site hébergé sur le même domaine (état admin, thème, onglet actif, rappel de sauvegarde...).
+  window.LSK = function (k) { return (window.PADEL_CONFIG.storagePrefix || '') + k; };
+  var bad = [];
+  if (!c.firebase || !c.firebase.projectId || !c.firebase.apiKey || /A_REMPLIR/.test(JSON.stringify(c.firebase))) bad.push('la configuration Firebase (bloc "firebase")');
+  if (c.requireAdminPassword && (!c.adminPassword || c.adminPassword === 'CHANGE-MOI')) bad.push('un mot de passe admin ("adminPassword")');
+  if (bad.length) {
+    window.__PADEL_CONFIG_ERROR = bad.join(' et ');
+    var box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#111;color:#eee;font:16px/1.5 sans-serif;padding:32px;overflow:auto';
+    box.innerHTML = '<h2 style="margin:0 0 12px">Configuration incompl\u00e8te</h2><p>Ouvre le fichier <b>config.js</b> et renseigne : ' + window.__PADEL_CONFIG_ERROR + '.</p><p style="color:#999">Le guide d\u2019installation du kit explique o\u00f9 trouver ces valeurs.</p>';
+    document.body.appendChild(box);
+  }
+})();
+</script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getFirestore, doc, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+const CFG = window.PADEL_CONFIG;
+if (window.__PADEL_CONFIG_ERROR) throw new Error('Configuration incomplète : ' + window.__PADEL_CONFIG_ERROR);
+const app = initializeApp(CFG.firebase);
+const db = getFirestore(app);
+const docRef = doc(db, CFG.collection, CFG.docId);
+
+(function applyGroupConfig() {
+  document.title = CFG.groupName + ' — Mon inscription';
+  var mt = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (mt) mt.setAttribute('content', CFG.groupName);
+  var h1 = document.getElementById('app-title'); if (h1) h1.textContent = CFG.groupName.toUpperCase();
+  if (CFG.bot === false) {
+    document.body.classList.add('no-bot');
+    document.querySelectorAll('a[href="padel-bots.html"]').forEach(function (a) { a.remove(); });
+  }
+})();
+const APP_VERSION = 'v1.0';
+const APP_VERSION_DATE = '2026-12-24';
+document.getElementById('app-version').textContent = APP_VERSION + ' — ' + APP_VERSION_DATE;
+
+let currentData = { players: [], sessions: [], bot_reservations: [], player_pins: {}, player_photos: {} };
+let currentPlayer = localStorage.getItem(LSK('padel_current_player')) || '';
+
+// ── Utilitaires date (mêmes règles que le tracker principal) ───────────────
+function todayISO() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+function formatDate(raw) {
+  const d = new Date(raw + 'T12:00:00');
+  if (isNaN(d)) return raw;
+  const days = ["dim.","lun.","mar.","mer.","jeu.","ven.","sam."];
+  const months = ["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
+  return days[d.getDay()] + ' ' + String(d.getDate()).padStart(2,'0') + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
+}
+function shortName(fullName) {
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0];
+  return parts[0] + ' ' + parts[parts.length-1][0].toUpperCase() + '.';
+}
+
+// ── Avatars ──────────────────────────────────────────────────────────────
+// Photo si le joueur en a mis une (currentData.player_photos), sinon un
+// rond de couleur avec son initiale — couleur dérivée du nom, stable dans
+// le temps (même joueur = même couleur sur toutes les pages de l'appli).
+const AVATAR_PALETTE = ['#b8f53c','#3cffa0','#ff8c1a','#ff4f4f','#4fa8ff','#ffd166','#c77dff','#ff6fb0','#5fe3d1','#f4a259'];
+function avatarColor(name) {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return AVATAR_PALETTE[h % AVATAR_PALETTE.length];
+}
+function avatarInitial(name) {
+  const first = name.trim().split(/\s+/)[0] || '?';
+  return first[0].toUpperCase();
+}
+function avatarHtml(name, size) {
+  const photo = (currentData.player_photos || {})[name];
+  const radius = Math.max(3, Math.round(size * 0.18));
+  if (photo) {
+    return '<img src="' + photo + '" alt="" style="width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px;object-fit:cover;flex-shrink:0;display:inline-block;vertical-align:middle">';
+  }
+  const fontSize = Math.round(size * 0.42);
+  return '<span style="display:inline-flex;align-items:center;justify-content:center;width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px;background:' + avatarColor(name) + ';color:#0d0f0e;font-family:\'Bebas Neue\',sans-serif;font-size:' + fontSize + 'px;flex-shrink:0;vertical-align:middle">' + avatarInitial(name) + '</span>';
+}
+// Variante "carré plein" : la photo (ou la couleur de repli) occupe tout le
+// fond de la tuile, en position absolute — pensée pour être injectée dans un
+// conteneur .avatar-square positionné en relative (.chip), le nom du joueur
+// étant affiché à côté ou en dessous, hors de la tuile.
+function avatarFillHtml(name) {
+  const photo = (currentData.player_photos || {})[name];
+  if (photo) {
+    return '<img src="' + photo + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block">';
+  }
+  return '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:' + avatarColor(name) + ';color:#0d0f0e;font-family:\'Bebas Neue\',sans-serif;font-size:26px">' + avatarInitial(name) + '</div>';
+}
+// Zoom des tuiles "Joueurs inscrits" au tap (mobile/tablette, où :hover n'existe
+// pas) : un appui sur une tuile bascule .is-zoomed, un appui ailleurs la retire.
+// Délégué sur document pour fonctionner même après un re-render() de la liste.
+document.addEventListener('click', function(e) {
+  const chip = e.target.closest('.chip');
+  document.querySelectorAll('.chip.is-zoomed').forEach(function(el) {
+    if (el !== chip) el.classList.remove('is-zoomed');
+  });
+  if (chip) chip.classList.toggle('is-zoomed');
+});
+function courtsForDate(date) {
+  const confirmed = (currentData.bot_reservations || []).filter(r => r.statut === 'confirmée' && r.date === date);
+  const seen = new Set(); const list = [];
+  confirmed.forEach(r => {
+    const key = (r.terrain||'') + '|' + (r.heure||'');
+    if (seen.has(key)) return;
+    seen.add(key);
+    const m = /Terrain\s*n\.?\s*(\d+)/i.exec(r.terrain || '');
+    list.push({ numero: m ? m[1] : (r.terrain || '?') });
+  });
+  return list;
+}
+// Heure(s) réellement réservée(s) par le bot pour une date donnée (créneau
+// obtenu, pas l'heure de lancement réglée dans l'onglet Bots — voir même
+// logique dans Padel-tracke-firebase.html).
+function hoursForDate(date) {
+  const confirmed = (currentData.bot_reservations || []).filter(r =>
+    r.statut === 'confirmée' && r.date === date && r.heure && r.heure !== 'N/A'
+  );
+  const set = new Set(confirmed.map(r => r.heure));
+  return Array.from(set).sort();
+}
+function formatHeure(h) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(h);
+  return m ? (m[1].padStart(2,'0') + 'h' + m[2]) : h;
+}
+function sessionDateWithHourHtml(date) {
+  const hours = hoursForDate(date);
+  const hoursLabel = hours.length ? ' <span class="ns-time">' + hours.map(formatHeure).join(' / ') + '</span>' : '';
+  return formatDate(date) + hoursLabel;
+}
+
+// ── Connexion Firestore en direct ───────────────────────────────────────────
+onSnapshot(docRef, (snap) => {
+  const data = snap.data() || {};
+  currentData = {
+    players: data.players || [],
+    sessions: (data.sessions || []).map(s => ({ ...s, attendees: s.attendees || [] })),
+    bot_reservations: data.bot_reservations || [],
+    player_pins: data.player_pins || {},
+    player_photos: data.player_photos || {},
+  };
+  populateNameSelect();
+  if (currentPlayer) showMainScreen();
+}, (err) => {
+  document.getElementById('sessions-container').innerHTML =
+    '<div class="empty-state">Impossible de charger les données Firebase.<br>' + err.message + '</div>';
+});
+
+function populateNameSelect() {
+  const sel = document.getElementById('login-name');
+  const current = sel.value;
+  sel.innerHTML = '<option value="">— Sélectionne ton nom —</option>' +
+    currentData.players.map(p => '<option value="' + p + '"' + (p===current?' selected':'') + '>' + p + '</option>').join('');
+}
+
+document.getElementById('login-name').addEventListener('change', updateLoginBtn);
+document.getElementById('login-pin').addEventListener('input', updateLoginBtn);
+function updateLoginBtn() {
+  document.getElementById('login-btn').disabled =
+    !(document.getElementById('login-name').value && document.getElementById('login-pin').value.length >= 4);
+}
+document.getElementById('login-pin').addEventListener('keydown', e => { if (e.key === 'Enter' && !document.getElementById('login-btn').disabled) doLogin(); });
+
+// ── Connexion / auto-attribution du code au premier usage ──────────────────
+async function doLogin() {
+  const name = document.getElementById('login-name').value;
+  const pin = document.getElementById('login-pin').value;
+  const errEl = document.getElementById('login-error');
+  errEl.style.display = 'none';
+  if (!name || pin.length < 4) return;
+
+  document.getElementById('login-btn').disabled = true;
+  document.getElementById('login-btn').textContent = '...';
+
+  try {
+    const result = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(docRef);
+      const data = snap.data() || {};
+      const pins = data.player_pins || {};
+      if (!pins[name]) {
+        // Premier usage : ce code devient le sien
+        pins[name] = pin;
+        tx.update(docRef, { player_pins: pins });
+        return { ok: true, claimed: true };
+      }
+      if (pins[name] === pin) return { ok: true, claimed: false };
+      return { ok: false };
+    });
+
+    if (!result.ok) {
+      errEl.textContent = 'Code incorrect pour ' + name + '.';
+      errEl.style.display = 'block';
+      document.getElementById('login-btn').disabled = false;
+      document.getElementById('login-btn').textContent = 'Continuer';
+      return;
+    }
+
+    currentPlayer = name;
+    localStorage.setItem(LSK('padel_current_player'), name);
+    showMainScreen();
+  } catch (e) {
+    errEl.textContent = 'Erreur : ' + e.message;
+    errEl.style.display = 'block';
+  }
+  document.getElementById('login-btn').disabled = false;
+  document.getElementById('login-btn').textContent = 'Continuer';
+}
+
+function logout() {
+  currentPlayer = '';
+  localStorage.removeItem(LSK('padel_current_player'));
+  document.getElementById('login-pin').value = '';
+  document.getElementById('main-screen').style.display = 'none';
+  document.getElementById('login-screen').style.display = 'block';
+}
+
+function showMainScreen() {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('main-screen').style.display = 'block';
+  document.getElementById('who-name').textContent = currentPlayer;
+  document.getElementById('who-avatar').innerHTML = avatarHtml(currentPlayer, 40);
+  document.getElementById('remove-avatar-link').style.display = (currentData.player_photos || {})[currentPlayer] ? 'inline' : 'none';
+  renderSessions();
+}
+
+// ── Séances à venir ──────────────────────────────────────────────────────
+function renderSessions() {
+  const container = document.getElementById('sessions-container');
+  const todayStr = todayISO();
+  const upcoming = currentData.sessions
+    .filter(s => s.date >= todayStr)
+    .sort((a,b) => new Date(a.date) - new Date(b.date));
+
+  if (upcoming.length === 0) {
+    container.innerHTML = '<div class="empty-state">Aucune séance à venir pour le moment.<br>Reviens un peu plus tard.</div>';
+    return;
+  }
+
+  container.innerHTML = upcoming.map((s, idx) => renderSessionCard(s, idx)).join('');
+}
+
+function renderSessionCard(s, idx) {
+  const spots = s.spots || 8;
+  const attendees = s.attendees || [];
+  const filled = attendees.length;
+  const remaining = spots - filled;
+  const label = idx === 0 ? 'Prochaine séance' : '';
+  const imIn = attendees.includes(currentPlayer);
+  const regClosed = !!s.regClosed;
+  const spotsColor = remaining > 0 ? 'var(--accent2)' : remaining < 0 ? 'var(--danger)' : 'var(--accent)';
+
+  const courts = courtsForDate(s.date);
+  const courtsHtml = courts.length
+    ? '<div class="players-title">Terrain' + (courts.length>1?'s':'') + ' réservé' + (courts.length>1?'s':'') + '</div>' +
+      courts.map(c => '<div class="court-badge"><div class="num">🎾 ' + c.numero + '</div></div>').join('')
+    : '';
+
+  // Inscriptions bloquées par l'admin (séance complète) : ceux déjà inscrits
+  // peuvent toujours se désinscrire, mais on ne propose plus de rejoindre —
+  // remplacé par un message. Le blocage est aussi vérifié côté transaction
+  // dans toggleAttendance(), pas seulement ici (affichage).
+  const joinBlockedHtml = '<div style="text-align:center;font-size:11px;color:var(--danger);letter-spacing:1px;padding:14px;margin-top:6px;background:rgba(255,79,79,0.08);border:1px solid var(--danger);border-radius:4px">🔒 SÉANCE COMPLÈTE — INSCRIPTIONS BLOQUÉES</div>';
+  const actionHtml = (regClosed && !imIn)
+    ? joinBlockedHtml
+    : '<button class="btn ' + (imIn ? 'leave' : 'join') + '" onclick="toggleAttendance(\'' + s.id + '\')">'
+      +   (imIn ? 'Je me désinscris' : "Je m'inscris")
+      + '</button>';
+
+  return '<div class="session-card">'
+    + '<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">'
+    +   '<div style="flex:1;min-width:140px">'
+    +     '<div class="ns-date">' + sessionDateWithHourHtml(s.date) + '</div>'
+    +     '<div class="ns-label">' + label + '</div>'
+    +     (regClosed ? '<div style="margin-top:5px;font-size:10px;color:var(--danger);letter-spacing:1px;font-weight:600">🔒 BLOQUÉE</div>' : '')
+    +   '</div>'
+    +   '<div class="spots-box">'
+    +     '<div class="big" style="color:' + spotsColor + '">' + filled + '<span style="font-size:16px;color:var(--muted)">/' + spots + '</span></div>'
+    +     '<div class="cap">Inscrits</div>'
+    +   '</div>'
+    + '</div>'
+    + '<div class="players-title">Joueurs inscrits</div>'
+    + '<div>' + (attendees.length
+        ? attendees.map(p => '<span class="chip' + (p===currentPlayer?' me':'') + '"><span class="avatar-square">' + avatarFillHtml(p) + '</span><span class="chip-name">' + shortName(p) + '</span></span>').join('')
+        : '<span style="color:var(--muted);font-size:11px">Personne pour l\'instant</span>') + '</div>'
+    + courtsHtml
+    + actionHtml
+    + '</div>';
+}
+
+// ── Inscription / désinscription (transaction Firestore = pas de perte en cas
+// d'inscriptions simultanées par plusieurs joueurs) ─────────────────────────
+window.toggleAttendance = async function(sessionId) {
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(docRef);
+      const data = snap.data() || {};
+      const sessions = data.sessions || [];
+      const idx = sessions.findIndex(s => String(s.id) === String(sessionId));
+      if (idx === -1) return;
+      const session = sessions[idx];
+      const attendees = session.attendees || [];
+      const has = attendees.includes(currentPlayer);
+      // Séance bloquée par l'admin : on ne bloque que les nouvelles inscriptions,
+      // pas les désinscriptions de ceux déjà présents. Vérifié ici (pas
+      // seulement à l'affichage) au cas où la page ne serait pas à jour.
+      if (!has && session.regClosed) {
+        throw new Error('Inscriptions bloquées pour cette séance (complète).');
+      }
+      const newAttendees = has ? attendees.filter(p => p !== currentPlayer) : [...attendees, currentPlayer];
+      sessions[idx] = { ...session, attendees: newAttendees };
+      tx.update(docRef, { sessions });
+    });
+  } catch (e) {
+    alert('Erreur : ' + e.message);
+  }
+};
+window.doLogin = doLogin;
+window.logout = logout;
+
+// ── Avatar personnel (photo de profil) ──────────────────────────────────────
+// Recadrée en carré et compressée côté navigateur (canvas) avant envoi : le
+// document Firestore "tracker" est partagé avec TOUTES les données de
+// l'appli (séances, matchs, etc.), donc chaque avatar doit rester petit —
+// on vise quelques Ko, pas une photo haute résolution.
+function triggerAvatarPicker() {
+  document.getElementById('avatar-file-input').click();
+}
+window.triggerAvatarPicker = triggerAvatarPicker;
+
+function compressImageToDataUri(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Lecture du fichier impossible'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Fichier image invalide'));
+      img.onload = () => {
+        const CAP = 15000; // caractères base64 (~11 Ko) — largement suffisant pour un petit avatar
+        const sizes = [128, 96, 72];
+        let result = null;
+        for (let s = 0; s < sizes.length && !result; s++) {
+          const size = sizes[s];
+          const canvas = document.createElement('canvas');
+          canvas.width = size; canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          // Recadrage carré centré (cover), comme un avatar classique
+          const srcSize = Math.min(img.width, img.height);
+          const sx = (img.width - srcSize) / 2, sy = (img.height - srcSize) / 2;
+          ctx.drawImage(img, sx, sy, srcSize, srcSize, 0, 0, size, size);
+          for (let q = 0.7; q >= 0.3 && !result; q -= 0.15) {
+            const uri = canvas.toDataURL('image/jpeg', q);
+            if (uri.length <= CAP) result = uri;
+          }
+          if (s === sizes.length - 1 && !result) result = canvas.toDataURL('image/jpeg', 0.3);
+        }
+        resolve(result);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function onAvatarFileChosen(file) {
+  if (!file) return;
+  if (!file.type || !file.type.startsWith('image/')) { alert('Choisis un fichier image.'); document.getElementById('avatar-file-input').value = ''; return; }
+  const link = document.getElementById('remove-avatar-link');
+  try {
+    const dataUri = await compressImageToDataUri(file);
+    // Lecture-modification-écriture en transaction (comme player_pins) pour ne
+    // pas écraser la photo qu'un autre joueur vient d'envoyer au même moment.
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(docRef);
+      const data = snap.data() || {};
+      const photos = data.player_photos || {};
+      photos[currentPlayer] = dataUri;
+      tx.update(docRef, { player_photos: photos });
+    });
+    document.getElementById('who-avatar').innerHTML = avatarHtml(currentPlayer, 40);
+    link.style.display = 'inline';
+  } catch (e) {
+    alert('Erreur lors de l\'envoi de la photo : ' + e.message);
+  } finally {
+    document.getElementById('avatar-file-input').value = '';
+  }
+}
+window.onAvatarFileChosen = onAvatarFileChosen;
+
+async function removeMyAvatar() {
+  if (!confirm('Retirer ta photo de profil ?')) return;
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(docRef);
+      const data = snap.data() || {};
+      const photos = data.player_photos || {};
+      delete photos[currentPlayer];
+      tx.update(docRef, { player_photos: photos });
+    });
+    document.getElementById('who-avatar').innerHTML = avatarHtml(currentPlayer, 40);
+    document.getElementById('remove-avatar-link').style.display = 'none';
+  } catch (e) {
+    alert('Erreur : ' + e.message);
+  }
+}
+window.removeMyAvatar = removeMyAvatar;
+
+// Affiche/masque les entrées de nav réservées à l'admin (Matchs, Bots) —
+// cette page n'a pas son propre accès admin, elle lit juste l'état partagé.
+function updateNavAdmin() {
+  const isAdmin = localStorage.getItem(LSK('padel-admin')) === '1';
+  document.querySelectorAll('.app-nav-admin').forEach(el => el.classList.toggle('show', isAdmin));
+}
+updateNavAdmin();
+window.addEventListener('storage', (e) => { if (e.key === LSK('padel-admin')) updateNavAdmin(); });
+</script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
+// ── Bouton d'installation persistant (même logique que Padel-tracke-firebase.html) ──
+let deferredInstallPrompt = null;
+function isIOSDevice() {
+  return /iP(hone|od|ad)/.test(navigator.platform)
+    || (navigator.userAgent.includes('Mac') && 'ontouchend' in document);
+}
+function isStandaloneApp() {
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+function updateInstallButtonVisibility() {
+  const btn = document.getElementById('install-btn');
+  if (!btn) return;
+  if (isStandaloneApp()) { btn.style.display = 'none'; return; }
+  btn.style.display = (isIOSDevice() || deferredInstallPrompt) ? 'inline-block' : 'none';
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  updateInstallButtonVisibility();
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  updateInstallButtonVisibility();
+});
+function onInstallBtnClick() {
+  if (isIOSDevice()) {
+    document.getElementById('install-ios-modal').classList.add('open');
+    return;
+  }
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  deferredInstallPrompt.userChoice.finally(() => {
+    deferredInstallPrompt = null;
+    updateInstallButtonVisibility();
+  });
+}
+document.querySelectorAll('.modal-overlay').forEach(o => o.addEventListener('click', e => { if (e.target === o) o.classList.remove('open'); }));
+updateInstallButtonVisibility();
+</script>
+
+</body>
+</html>

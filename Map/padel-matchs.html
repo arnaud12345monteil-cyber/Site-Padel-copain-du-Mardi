@@ -1,0 +1,1572 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<!--
+  Padel Matchs — version du kit « groupe 2 », indépendante du site d'origine.
+  Réglages du groupe : config.js.
+
+  HISTORIQUE DES VERSIONS DE CE KIT
+  ─────────────────────────────────
+  v1.0 — 2026-12-24
+    Version initiale, dérivée de padel-matchs v1.22 (site d'origine, 24/12/2026).
+    À partir d'ici, ce fichier évolue seul : ajouter ici une entrée par modification
+    et mettre à jour APP_VERSION et APP_VERSION_DATE plus bas.
+-->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Padel — Saisie des matchs</title>
+<!-- PWA : appli installable (icône unique, lancement plein écran) -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0d0f0e">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+<link rel="icon" href="icons/icon-512.png" type="image/png" sizes="512x512">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Padel">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<style>
+  :root {
+    --bg: #0d0f0e; --surface: #131612; --surface2: #1a1e1b; --border: #2a2f2b;
+    --accent: #b8f53c; --accent2: #3cffa0; --text: #e8ede9; --muted: #687068;
+    --danger: #ff4f4f; --orange: #ff8c1a; --yellow: #ffd166;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'DM Mono', monospace; font-size: 13px; min-height: 100vh; padding: 24px 16px 80px; }
+  body.locked .admin-only { opacity: 0.3; pointer-events: none; user-select: none; }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+  header h1 { font-family: 'Bebas Neue', sans-serif; font-size: 30px; letter-spacing: 3px; color: var(--accent); line-height: 1; }
+  header p { font-size: 10px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin-top: 4px; }
+  .admin-btn { background: none; border: 1px solid var(--border); color: var(--muted); font-family: 'DM Mono', monospace; font-size: 11px; padding: 6px 12px; border-radius: 4px; cursor: pointer; letter-spacing: 1px; }
+  .admin-btn.unlocked { border-color: var(--accent); color: var(--accent); background: rgba(184,245,60,0.06); }
+
+  .section { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-bottom: 16px; }
+  .section-title { font-size: 10px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+  .section-title .n { background: var(--surface2); border: 1px solid var(--border); color: var(--accent); width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; }
+
+  select { width: 100%; background: var(--surface2); border: 1px solid var(--border); color: var(--text); font-family: 'DM Mono', monospace; font-size: 14px; padding: 12px 14px; border-radius: 4px; outline: none; }
+  select:focus { border-color: var(--accent); }
+
+  .players-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  .player-chip { background: var(--surface2); border: 1px solid var(--border); border-radius: 20px; padding: 7px 14px; font-family: 'Bebas Neue', sans-serif; font-size: 15px; letter-spacing: 0.5px; text-transform: uppercase; cursor: pointer; user-select: none; transition: all 0.15s; }
+  .player-chip.checked { border-color: var(--accent2); color: var(--accent2); background: rgba(60,255,160,0.06); }
+
+  .avail-chip { background: var(--surface2); border: 1px solid var(--border); border-radius: 20px; padding: 8px 16px; font-family: 'Bebas Neue', sans-serif; font-size: 16px; letter-spacing: 0.5px; text-transform: uppercase; cursor: pointer; user-select: none; transition: all 0.15s; }
+  .avail-chip:hover { border-color: var(--accent); }
+  .avail-chip.selected { border-color: var(--accent); color: var(--accent); background: rgba(184,245,60,0.08); }
+
+  .team-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; margin-bottom: 8px; }
+  .team-row .team-label { font-family: 'Bebas Neue', sans-serif; font-size: 15px; color: var(--muted); min-width: 70px; }
+  .team-row .team-players { flex: 1; font-family: 'Bebas Neue', sans-serif; font-size: 16px; letter-spacing: 0.5px; text-transform: uppercase; }
+  .team-row .tp { border-radius: 4px; }
+  #teams-list.swap-mode .team-row .tp { cursor: pointer; padding: 3px 7px; margin: 0 1px; border: 1px dashed currentColor; }
+  #teams-list.swap-mode .team-row .tp:hover { background: rgba(255,255,255,0.08); }
+  #teams-list.swap-mode .team-row .tp.sel { background: rgba(255,255,255,0.18); border-style: solid; }
+  .btn.secondary.swap-on { border-color: var(--accent); color: var(--accent); background: rgba(184,245,60,0.08); }
+  .team-row .team-since { font-family: 'DM Sans', sans-serif; font-size: 11px; color: var(--muted); text-align: right; line-height: 1.3; }
+  .team-row .team-since.recent { color: var(--warn, #ffb347); }
+  .weeks-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--muted); }
+  .weeks-row select { width: auto; background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 13px; }
+  .team-row .remove-team { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 8px; }
+  .team-row .remove-team:hover { color: var(--danger); }
+
+  .btn { background: var(--accent); color: var(--bg); border: none; font-family: 'Bebas Neue', sans-serif; font-size: 15px; letter-spacing: 1px; padding: 11px 20px; border-radius: 4px; cursor: pointer; transition: opacity 0.15s; }
+  .btn:hover { opacity: 0.85; }
+  .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  .btn.secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); font-size: 12px; font-family: 'DM Mono', monospace; letter-spacing: 0; }
+  .btn.secondary:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+
+  .hint { font-size: 10px; color: var(--muted); margin-top: 10px; line-height: 1.6; }
+
+  .match-row { display: flex; align-items: center; gap: 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; margin-bottom: 8px; flex-wrap: wrap; }
+  /* Noms des joueurs : même police que l'onglet "Matchs séance" du tracker (Bebas Neue, capitales). */
+  .match-row .side { flex: 1; min-width: 130px; font-family: 'Bebas Neue', sans-serif; font-size: 16px; letter-spacing: 0.5px; line-height: 1.3; text-transform: uppercase; }
+  .match-row .side.a { text-align: right; color: var(--accent); }
+  .match-row .side.b { text-align: left; color: var(--accent2); }
+  .match-row .vs { color: var(--muted); font-size: 10px; letter-spacing: 1px; }
+  .match-row input[type="number"] { width: 48px; background: var(--bg); border: 1px solid var(--border); color: var(--text); font-family: 'Bebas Neue', sans-serif; font-size: 18px; text-align: center; padding: 6px 2px; border-radius: 4px; outline: none; }
+  .match-row input[type="number"]:focus { border-color: var(--accent); }
+  /* Un simple liseré indique "déjà enregistré" SANS donner l'air désactivé —
+     le score reste modifiable même une fois enregistré. */
+  .match-row.saved { border-left: 3px solid var(--accent2); }
+  .match-tag { font-size: 9px; color: var(--muted); letter-spacing: 1px; width: 100%; margin-bottom: 2px; }
+
+  .quota-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+  .quota-row label { font-size: 11px; color: var(--muted); letter-spacing: 1px; }
+  .quota-row select { width: auto; font-size: 13px; padding: 6px 10px; }
+  .quota-row #quota-duration { font-size: 11px; color: var(--muted); }
+  .stats-toggle-btn { background: none; border: 1px solid var(--border); color: var(--muted); font-size: 12px; padding: 4px 8px; border-radius: 4px; cursor: pointer; line-height: 1.2; }
+  .stats-toggle-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .stats-toggle-btn.off { opacity: .45; border-style: dashed; }
+  html.hide-nouv .match-nouv, html.hide-nouv .match-nouv-detail, html.hide-nouv .chip-nouv { display: none !important; }
+  .tour-head { font-family: 'Bebas Neue', sans-serif; font-size: 14px; letter-spacing: 2px; color: var(--accent2); margin: 14px 0 6px; }
+  .match-meta { width: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .match-meta span { font-size: 10px; letter-spacing: 1px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--border); white-space: nowrap; }
+  .match-meta .chip-ordre { color: var(--accent); border-color: var(--accent); }
+  .match-meta .chip-terrain { color: var(--text); }
+  .match-meta .chip-nouv { color: var(--muted); margin-left: auto; }
+  .match-nouv-detail { width: 100%; font-size: 10px; color: var(--muted); line-height: 1.5; }
+
+  .existing-list { font-size: 11px; color: var(--muted); line-height: 1.9; }
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--surface2); border: 1px solid var(--accent); color: var(--accent); padding: 12px 20px; border-radius: 4px; font-size: 11px; letter-spacing: 1px; opacity: 0; transition: opacity 0.2s; pointer-events: none; z-index: 1000; }
+  .toast.show { opacity: 1; }
+
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 200; align-items: center; justify-content: center; padding: 20px; }
+  .modal-overlay.open { display: flex; }
+  .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 26px; width: 100%; max-width: 340px; }
+  .modal h2 { font-family: 'Bebas Neue', sans-serif; font-size: 20px; color: var(--accent); margin-bottom: 16px; }
+  .modal input[type="password"] { width: 100%; background: var(--surface2); border: 1px solid var(--border); color: var(--text); font-family: 'DM Mono', monospace; font-size: 14px; padding: 10px 14px; border-radius: 4px; outline: none; margin-bottom: 10px; }
+  .modal .err { color: var(--danger); font-size: 11px; display: none; margin-bottom: 10px; }
+
+  @media (max-width: 480px) {
+    .team-row .team-since { order: 1; flex: 1 0 100%; text-align: left; padding-left: 80px; margin-top: -2px; }
+    .match-row .side.a, .match-row .side.b { text-align: left; flex-basis: 100%; }
+    .match-row .vs { display: none; }
+  }
+
+  /* ── Navigation d'appli — partagée entre les 4 pages de l'appli unifiée ── */
+  .app-nav { position: sticky; top: 0; z-index: 200; display: flex; align-items: center; height: 40px; gap: 2px; background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 8px; overflow-x: auto; margin: -24px -16px 24px; }
+  .app-nav a { display: flex; align-items: center; gap: 6px; padding: 11px 14px; font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; white-space: nowrap; transition: color .15s, border-color .15s; }
+  .app-nav a:hover { color: var(--text); }
+  .app-nav a.current { color: var(--accent); border-bottom-color: var(--accent); cursor: default; }
+  .app-nav a.app-nav-admin { display: none; }
+  .app-nav a.app-nav-admin.show { display: flex; }
+  .app-nav-right { margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 0 8px; flex-shrink: 0; }
+  #install-btn { display: none; background: rgba(184,245,60,0.08); border: 1px solid var(--accent); color: var(--accent); font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 1px; padding: 5px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+  #install-btn:hover { background: rgba(184,245,60,0.16); }
+</style>
+</head>
+<body class="locked">
+
+<nav class="app-nav">
+  <a href="Padel-tracke-firebase.html">🏠 Suivi</a>
+  <a href="padel-inscription.html">📝 Inscription</a>
+  <a href="padel-matchs.html" class="app-nav-admin show current">🎾 Matchs</a>
+  <a href="padel-bots.html" class="app-nav-admin">🤖 Bots</a>
+  <div class="app-nav-right">
+    <button class="stats-toggle-btn" id="stats-toggle-btn" onclick="toggleMatchStats()" aria-pressed="true" title="Masquer les statistiques de confrontations">📊</button>
+    <button id="install-btn" onclick="onInstallBtnClick()">📲 Installer</button>
+  </div>
+</nav>
+<div class="modal-overlay" id="install-ios-modal">
+  <div class="modal">
+    <h2>Installer l'application</h2>
+    <div style="font-size:13px;line-height:1.9;color:var(--text)">
+      Sur iPhone/iPad, Safari ne permet pas d'installer une appli en un clic — il faut passer par le menu Partage :
+      <ol style="margin:12px 0 0 20px;padding:0">
+        <li>Appuie sur <b>􀈂 Partager</b> en bas de l'écran (ou en haut, selon le modèle)</li>
+        <li>Fais défiler et choisis <b>« Sur l'écran d'accueil »</b></li>
+        <li>Appuie sur <b>« Ajouter »</b> en haut à droite</li>
+      </ol>
+    </div>
+    <button class="btn" style="width:100%;margin-top:20px" onclick="document.getElementById('install-ios-modal').classList.remove('open')">Compris</button>
+  </div>
+</div>
+<span id="app-version" style="position:fixed;top:50px;right:10px;color:var(--muted);font-size:9px;letter-spacing:1px;z-index:50"></span>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>SAISIE DES MATCHS</h1>
+      <p id="app-subtitle">Padel — équipes &amp; résultats</p>
+    </div>
+    <button class="admin-btn" id="lock-btn" onclick="toggleAdmin()">🔒 Admin</button>
+  </header>
+
+  <div class="admin-only">
+
+    <div class="section">
+      <div class="section-title"><span class="n">1</span> Date de la séance</div>
+      <select id="session-select" onchange="onSessionChange()"></select>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><span class="n">2</span> Joueurs présents</div>
+      <div class="players-grid" id="players-grid"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><span class="n">3</span> Équipes</div>
+      <div id="teams-list"></div>
+      <div class="hint" id="avail-hint">Clique sur deux joueurs disponibles pour former une équipe.</div>
+      <div class="players-grid" id="available-grid"></div>
+      <div class="weeks-row">
+        <label for="partner-weeks">Varier : éviter les duos qui ont joué ensemble depuis moins de</label>
+        <select id="partner-weeks" onchange="onPartnerWeeksChange()"></select>
+      </div>
+      <div class="btn-row">
+        <button class="btn secondary" onclick="autoFormTeams()">🎲 Au hasard</button>
+        <button class="btn secondary" onclick="formTeamsBalanced()">⚖️ Équilibrer le niveau</button>
+        <button class="btn secondary" onclick="formTeamsVariedPartners()">🔀 Varier les partenaires</button>
+        <button class="btn secondary" onclick="newRound()">🆕 Manche suivante (nouvelles équipes)</button>
+        <button class="btn secondary" onclick="resetTeams()">↺ Tout réinitialiser</button>
+        <button class="btn secondary" id="swap-btn" onclick="toggleSwapMode()" style="display:none">⇄ Intervertir 2 joueurs</button>
+      </div>
+      <div class="hint" id="strategy-hint"></div>
+      <div class="hint" id="recent-hint"></div>
+      <div class="hint" id="swap-hint" style="display:none"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><span class="n">4</span> Confrontations &amp; résultats</div>
+      <div id="existing-matches"></div>
+      <div class="quota-row">
+        <label for="matches-per-player">Nombre de matchs de la séance (1 tour = 30 min)</label>
+        <select id="matches-per-player" onchange="onMatchesPerPlayerChange()">
+          <option value="1">1</option><option value="2">2</option><option value="3" selected>3</option>
+          <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+        </select>
+        <span id="quota-duration">≈ 1h30 de jeu (matchs de 30 min)</span>
+      </div>
+      <div class="hint" id="quota-hint" style="display:none"></div>
+      <div class="btn-row">
+        <button class="btn" id="generate-btn" onclick="generateMatches()" disabled>Générer les confrontations</button>
+      </div>
+      <div class="hint" id="order-hint" style="display:none"></div>
+      <div id="matches-list" style="margin-top:14px"></div>
+      <div class="btn-row" id="save-row" style="display:none">
+        <button class="btn" onclick="saveAllMatches()">Enregistrer les matchs</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="modal-overlay" id="admin-modal">
+  <div class="modal">
+    <h2>Accès admin</h2>
+    <input type="password" id="admin-pwd-input" placeholder="Mot de passe" onkeydown="if(event.key==='Enter')checkPassword()">
+    <div class="err" id="admin-error">Mot de passe incorrect.</div>
+    <button class="btn" style="width:100%" onclick="checkPassword()">Valider</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="config.js"></script>
+<script>
+/* ── Configuration du groupe ─────────────────────────────────────────────
+   Les valeurs propres à un groupe (base Firebase, nom, jour de séance, mot de
+   passe admin, présence du bot) se règlent dans config.js, pas ici. Sans
+   config.js, ce sont les valeurs ci-dessous qui s'appliquent.               */
+(function () {
+  /*CFG-DEFAULTS*/
+  var DEFAULTS = {
+    groupName: 'Padel',
+    headerTitle: 'LE RDV PADEL',
+    sessionLabel: 'Séance de padel',
+    sessionWeekday: 2,
+    clubLabel: '',
+    bot: false,
+    adminPassword: '',
+    requireAdminPassword: true,
+    collection: 'padel',
+    docId: 'tracker',
+    storagePrefix: 'g2_'
+  };
+  /*END-CFG-DEFAULTS*/
+  var c = window.PADEL_CONFIG = Object.assign({}, DEFAULTS, window.PADEL_CONFIG || {});
+  // Préfixe des clés du navigateur (localStorage) : évite toute interférence avec un autre
+  // site hébergé sur le même domaine (état admin, thème, onglet actif, rappel de sauvegarde...).
+  window.LSK = function (k) { return (window.PADEL_CONFIG.storagePrefix || '') + k; };
+  var bad = [];
+  if (!c.firebase || !c.firebase.projectId || !c.firebase.apiKey || /A_REMPLIR/.test(JSON.stringify(c.firebase))) bad.push('la configuration Firebase (bloc "firebase")');
+  if (c.requireAdminPassword && (!c.adminPassword || c.adminPassword === 'CHANGE-MOI')) bad.push('un mot de passe admin ("adminPassword")');
+  if (bad.length) {
+    window.__PADEL_CONFIG_ERROR = bad.join(' et ');
+    var box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#111;color:#eee;font:16px/1.5 sans-serif;padding:32px;overflow:auto';
+    box.innerHTML = '<h2 style="margin:0 0 12px">Configuration incompl\u00e8te</h2><p>Ouvre le fichier <b>config.js</b> et renseigne : ' + window.__PADEL_CONFIG_ERROR + '.</p><p style="color:#999">Le guide d\u2019installation du kit explique o\u00f9 trouver ces valeurs.</p>';
+    document.body.appendChild(box);
+  }
+})();
+</script>
+<script>
+const CFG = window.PADEL_CONFIG;
+if (window.__PADEL_CONFIG_ERROR) throw new Error('Configuration incomplète : ' + window.__PADEL_CONFIG_ERROR);
+firebase.initializeApp(CFG.firebase);
+const db = firebase.firestore();
+
+(function applyGroupConfig() {
+  document.title = CFG.groupName + ' — Saisie des matchs';
+  var mt = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (mt) mt.setAttribute('content', CFG.groupName);
+  var sp = document.getElementById('app-subtitle'); if (sp) sp.textContent = CFG.groupName + ' — équipes & résultats';
+  if (CFG.bot === false) {
+    document.body.classList.add('no-bot');
+    document.querySelectorAll('a[href="padel-bots.html"]').forEach(function (a) { a.remove(); });
+  }
+})();
+const APP_VERSION = 'v1.0';
+const APP_VERSION_DATE = '2026-12-24';
+document.getElementById('app-version').textContent = APP_VERSION + ' — ' + APP_VERSION_DATE;
+const docRef = db.collection(CFG.collection).doc(CFG.docId);
+
+const ADMIN_PWD = CFG.adminPassword; // même mot de passe que le tracker principal (config.js)
+
+let state = { players: [], sessions: [], matches: [] };
+let presentPlayers = [];      // joueurs cochés pour la séance
+let teams = [];               // [{ id, players: [a,b] }, ...]
+
+// Couleur de chaque équipe : même palette et même ordre que "Équipes
+// constituées" dans le tracker (TEAM_COLORS). Équipe reconnue par ses joueurs.
+const TEAM_COLORS = ['var(--accent)', 'var(--accent2)', 'var(--yellow)', '#7ab8ff', '#e08ce0', '#ff9f6e'];
+function teamPairKey(players) { return (players || []).map(p => String(p).trim()).sort().join('|'); }
+function teamColorOf(players) {
+  const k = teamPairKey(players);
+  const i = teams.findIndex(t => teamPairKey(t.players) === k);
+  return i === -1 ? '' : TEAM_COLORS[i % TEAM_COLORS.length];
+}
+let pendingSelection = [];    // sélection en cours pour former une équipe manuellement
+let swapMode = false;         // mode "intervertir 2 joueurs" actif
+let swapSel = null;           // premier joueur choisi : { i: index d'équipe, k: index du joueur }
+let generatedMatches = [];    // [{ teamA, teamB, s1, s2, saved }]
+
+// ── Chargement Firestore en direct ──────────────────────────────────────────
+docRef.onSnapshot(snap => {
+  const data = snap.data() || {};
+  state.players = data.players || [];
+  state.sessions = (data.sessions || []).map(s => ({ ...s, attendees: Array.isArray(s.attendees) ? s.attendees : [...(s.attendees||[])] }));
+  state.matches = data.matches || [];
+  state.team_setups = data.team_setups || {};
+  state.bot_reservations = data.bot_reservations || [];   // lecture seule : sert à connaître les terrains réservés
+  populateSessionSelect();
+}, err => {
+  toast('Erreur Firebase : ' + err.message);
+});
+
+function todayISO() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+
+// Marge en jours pour rattraper une saisie oubliée — ajuste ce nombre si besoin.
+const PAST_DAYS_MARGIN = 7;
+
+function earliestSelectableDate() {
+  const d = new Date();
+  d.setDate(d.getDate() - PAST_DAYS_MARGIN);
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+
+function populateSessionSelect() {
+  const sel = document.getElementById('session-select');
+  const prev = sel.value;
+  const minDate = earliestSelectableDate();
+  const upcoming = state.sessions.filter(s => s.date >= minDate).sort((a,b) => new Date(a.date) - new Date(b.date));
+  sel.innerHTML = upcoming.map(s => '<option value="' + s.date + '">' + s.date + (s.label ? ' — ' + s.label : '') + '</option>').join('');
+  if (prev && upcoming.some(s => s.date === prev)) sel.value = prev;
+  onSessionChange();
+}
+
+function onSessionChange() {
+  const date = document.getElementById('session-select').value;
+  const session = state.sessions.find(s => s.date === date);
+  presentPlayers = session ? [...session.attendees] : [];
+  pendingSelection = [];
+  swapMode = false; swapSel = null;
+
+  const saved = state.team_setups && state.team_setups[date];
+  teams = (saved && saved.length)
+    ? saved.map(t => ({ id: Date.now()+Math.random(), players: [...t.players] }))
+    : [];
+
+  // Reprend aussi les équipes des matchs déjà enregistrés pour cette date,
+  // même saisis directement depuis l'onglet "Matchs de la séance" de la page
+  // principale (bouton "+ Match", sans passer par cette page) — sinon
+  // l'étape 4 "Confrontations" ne les affiche pas.
+  mergeTeamsFromExistingMatches(date);
+
+  // Chaque étape est isolée : une erreur dans l'une (ex. donnée inattendue)
+  // ne doit plus empêcher les autres de se mettre à jour — notamment l'étape
+  // 4 "Confrontations", qui sinon restait affichée avec les données de la
+  // date précédemment sélectionnée sans qu'aucune erreur ne soit visible.
+  try { renderPlayersGrid(); } catch (e) { console.error('renderPlayersGrid:', e); }
+  try { renderTeams(); } catch (e) { console.error('renderTeams:', e); }
+  try { renderExistingMatches(); } catch (e) { console.error('renderExistingMatches:', e); }
+  try {
+    if (teams.length) rebuildMatchesFromTeams(date);
+    else { generatedMatches = []; renderMatchesList(); }
+  } catch (e) { console.error('rebuildMatchesFromTeams:', e); }
+}
+
+// Équipes provenant de confrontations déjà enregistrées (state.matches) pour
+// cette date, mais absentes de `teams` (saisies ailleurs que dans cette page) —
+// ajoutées sans doublon (comparaison par composition de joueurs, peu importe
+// l'ordre) pour que l'étape 4 les intègre.
+function sameTeamPlayers(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  const sa = [...a].map(x => x.trim().toLowerCase()).sort().join('|');
+  const sb = [...b].map(x => x.trim().toLowerCase()).sort().join('|');
+  return sa === sb;
+}
+function mergeTeamsFromExistingMatches(date) {
+  const existing = (state.matches || []).filter(m => m.sessionDate === date);
+  existing.forEach(m => {
+    [m.team1, m.team2].forEach(players => {
+      if (!players || !players.length) return;
+      if (teams.some(t => sameTeamPlayers(t.players, players))) return; // déjà présente, rien à faire
+
+      // Ne PAS l'ajouter si un de ses joueurs appartient déjà à une AUTRE
+      // équipe de la manche en cours : sinon, dès qu'une nouvelle manche
+      // (partenaires différents) est formée, cette fonction re-répêchait les
+      // équipes de la manche PRÉCÉDENTE (toujours présentes dans
+      // state.matches) car leur composition ne correspondait plus aux
+      // équipes actuelles — un joueur se retrouvait alors dans 2 équipes à la
+      // fois (l'ancienne et la nouvelle), avec des équipes en trop et parfois
+      // opposées à elles-mêmes. On ne récupère donc que les équipes
+      // "orphelines" issues de matchs saisis ailleurs (ex. bouton "+ Match"
+      // de la page principale) dont aucun joueur n'est déjà engagé ici.
+      const busy = new Set(teams.flatMap(t => t.players));
+      if (players.some(p => busy.has(p))) return;
+
+      teams.push({ id: Date.now()+Math.random(), players: [...players] });
+    });
+  });
+}
+
+// Compare deux équipes par composition (peu importe l'ordre des joueurs).
+function sameTeam(a, b) {
+  if (a.length !== b.length) return false;
+  const sa = [...a].sort().join('|'), sb = [...b].sort().join('|');
+  return sa === sb;
+}
+function rebuildMatchesFromTeams(date) {
+  generatedMatches = [];
+  const novelty = noveltyByMatch(state.matches);
+  const existingForDate = (state.matches || []).filter(m => m.sessionDate === date);
+
+  // 1) Une ligne par confrontation RÉELLEMENT enregistrée pour cette date —
+  //    plusieurs matchs entre la même paire d'équipes (ex. saisis via
+  //    "+ Match" sur la page principale) apparaissent donc chacun sur sa
+  //    propre ligne, au lieu d'être fusionnés en une seule "paire". Un match
+  //    déjà noté (score existant) reste verrouillé (modifiable seulement
+  //    depuis l'onglet "Matchs de la séance" de la page principale) ; un
+  //    match sans score reste éditable ici pour qu'on puisse le compléter.
+  existingForDate.forEach(m => {
+    const hasScore = Array.isArray(m.score);
+    generatedMatches.push({
+      teamA: m.team1, teamB: m.team2,
+      s1: hasScore ? m.score[0] : '',
+      s2: hasScore ? m.score[1] : '',
+      saved: hasScore,
+      pending: !hasScore,   // déjà enregistré, score à compléter (indication visuelle)
+      matchRef: m,          // référence directe pour compléter le score au bon endroit
+      // Numéro d'ordre / terrain / tour mémorisés à l'enregistrement (absents
+      // sur les matchs saisis avant la v1.11 ou depuis la page principale).
+      ordre: m.ordre, terrain: m.terrain, tour: m.tour,
+      info: novelty.get(m),   // stats d'opposition recalculées (voir noveltyByMatch)
+    });
+  });
+
+  // 2) Paires d'équipes qui n'ont ENCORE aucune confrontation enregistrée
+  //    pour cette date — proposées comme avant ("round-robin" à générer),
+  //    mais maintenant CLASSÉES (voir scheduleProposals) : numéro d'ordre,
+  //    tour et terrain réservé.
+  const pending = [];
+  for (let i = 0; i < teams.length; i++) {
+    for (let j = i+1; j < teams.length; j++) {
+      const teamA = teams[i].players, teamB = teams[j].players;
+      const already = existingForDate.some(m =>
+        (sameTeam(m.team1, teamA) && sameTeam(m.team2, teamB)) ||
+        (sameTeam(m.team1, teamB) && sameTeam(m.team2, teamA))
+      );
+      if (!already) pending.push({ i, j, teamA, teamB });
+    }
+  }
+  const courts = courtsForDate(date);
+  // Quota de la séance : chaque joueur joue au plus N matchs (N × 30 min). Les
+  // matchs déjà enregistrés pour la date comptent dans ce quota, y compris
+  // ceux d'une manche précédente avec d'autres équipes.
+  const perPlayer = matchesPerPlayer();
+  const ordreBase = Math.max(existingForDate.length, ...existingForDate.map(m => Number(m.ordre) || 0));
+  const tourBase = Math.max(0, ...existingForDate.map(m => Number(m.tour) || 0));
+  const playedToday = {};
+  existingForDate.forEach(m => [...(m.team1 || []), ...(m.team2 || [])].forEach(p => { playedToday[p] = (playedToday[p] || 0) + 1; }));
+  const teamPlayed = teams.map(t => Math.max(0, ...t.players.map(p => playedToday[p] || 0)));
+  // Budget par équipe (matchs restants pour ses joueurs) ET nombre de tours
+  // restants : un tour = un créneau de 30 min, la séance n'en a que `perPlayer`.
+  const budget = teamPlayed.map(n => Math.max(0, perPlayer - n));
+  const toursLeft = Math.max(0, perPlayer - Math.max(tourBase, ...teamPlayed, 0));
+  const res = scheduleProposals(pending, teams.length, courts.length, courts, { budget, played: teamPlayed, maxTours: toursLeft });
+  const sched = res.list;
+  renderQuotaHint(perPlayer, teams, budget, res, toursLeft);
+  sched.forEach((p, k) => {
+    generatedMatches.push({
+      teamA: p.teamA, teamB: p.teamB, s1: '', s2: '', saved: false,
+      ordre: ordreBase + k + 1, tour: tourBase + p.tour, terrain: p.terrain,
+      info: { inedits: p.inedits, n: p.teamA.length * p.teamB.length, repeats: p.repeats },
+    });
+  });
+  currentCourts = courts;
+
+  renderMatchesList();
+}
+
+// ── Terrains réservés pour une date (réservations bot confirmées) ───────────
+// Même source que l'affichage "Terrain réservé" du tracker : on déduplique par
+// numéro de terrain (un même terrain réservé sur deux créneaux = un seul
+// terrain physique).
+let currentCourts = [];
+// "Padel - Terrain n.6 - Outdoor" → "6". À défaut de numéro : le texte sans le
+// préfixe "Padel -" ni le suffixe "- Outdoor/Indoor". Sert à afficher "Terrain 6"
+// sans répéter l'intitulé complet de la réservation.
+function courtLabel(raw) {
+  const t = String(raw == null ? '' : raw).trim();
+  const m = /Terrain\s*(?:n\s*[°º.]?\s*)?(\d+)/i.exec(t) || /\bn\s*[°º.]\s*(\d+)/i.exec(t) || /(\d+)/.exec(t);
+  if (m) return m[1];
+  return t.replace(/^padel\s*[-–]\s*/i, '').replace(/\s*[-–]\s*(outdoor|indoor|extérieur|intérieur)\s*$/i, '').replace(/^terrain\s*/i, '').trim();
+}
+function courtsForDate(date) {
+  const out = [], seen = new Set();
+  (state.bot_reservations || []).forEach(r => {
+    if (r.statut !== 'confirmée' || r.date !== date) return;
+    const label = courtLabel(r.terrain);
+    if (!label || seen.has(label)) return;
+    seen.add(label);
+    out.push(label);
+  });
+  // Ordre numérique quand ce sont des numéros ("6" avant "10").
+  return out.sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0) || a.localeCompare(b));
+}
+
+// ── Historique des oppositions : combien de fois deux joueurs se sont déjà
+// retrouvés dans des équipes ADVERSES (tous les matchs enregistrés, y compris
+// ceux déjà saisis pour la date en cours, avec ou sans score).
+function opponentCounts() {
+  const map = {};
+  (state.matches || []).forEach(m => {
+    (m.team1 || []).forEach(a => (m.team2 || []).forEach(b => {
+      const k = a < b ? a + '|' + b : b + '|' + a;
+      map[k] = (map[k] || 0) + 1;
+    }));
+  });
+  return map;
+}
+// ── Statistiques d'opposition d'un match, calculées d'après l'historique
+// CHRONOLOGIQUE (date de séance, puis ordre d'enregistrement) : pour chaque
+// match, combien de ses face-à-face individuels (joueur de l'équipe A contre
+// joueur de l'équipe B) n'avaient encore jamais eu lieu avant lui, et lesquels
+// étaient déjà des répétitions. Recalculé à l'affichage : fonctionne donc aussi
+// pour les matchs enregistrés avant cette fonction, et ne dépend d'aucun champ
+// stocké.
+function noveltyByMatch(matches) {
+  const order = (matches || []).map((m, i) => ({ m, i }))
+    .sort((x, y) => String(x.m.sessionDate || '').localeCompare(String(y.m.sessionDate || '')) || x.i - y.i);
+  const seen = {}, out = new Map();
+  const key = (p, q) => (p < q ? p + '|' + q : q + '|' + p);
+  order.forEach(({ m }) => {
+    const a = m.team1 || [], b = m.team2 || [];
+    let inedits = 0, n = 0;
+    const repeats = [];
+    a.forEach(p => b.forEach(q => {
+      const c = seen[key(p, q)] || 0;
+      n++;
+      if (!c) inedits++; else repeats.push({ a: p, b: q, n: c });
+    }));
+    out.set(m, { inedits, n, repeats });
+    a.forEach(p => b.forEach(q => { seen[key(p, q)] = (seen[key(p, q)] || 0) + 1; }));
+  });
+  return out;
+}
+// ── Affichage des statistiques de confrontations : bouton 📊 (comme le mode
+// jour/nuit), préférence mémorisée sur l'appareil et partagée entre les pages
+// Suivi et Matchs. Visible par défaut.
+const STATS_PREF_KEY = LSK('padel-hide-stats');
+function applyStatsVisibility(forced) {
+  let hidden = false;
+  if (forced !== undefined) hidden = forced;
+  else { try { hidden = localStorage.getItem(STATS_PREF_KEY) === '1'; } catch (e) {} }
+  document.documentElement.classList.toggle('hide-nouv', hidden);
+  const b = document.getElementById('stats-toggle-btn');
+  if (b) {
+    b.classList.toggle('off', hidden);
+    b.setAttribute('aria-pressed', String(!hidden));
+    b.title = hidden ? 'Afficher les statistiques de confrontations' : 'Masquer les statistiques de confrontations';
+  }
+}
+function toggleMatchStats() {
+  const hidden = !document.documentElement.classList.contains('hide-nouv');
+  try { localStorage.setItem(STATS_PREF_KEY, hidden ? '1' : '0'); } catch (e) {}
+  applyStatsVisibility(hidden);
+}
+applyStatsVisibility();
+
+function noveltyLabel(info) {
+  if (!info) return '';
+  const total = info.repeats.reduce((s, r) => s + r.n, 0);
+  return 'Face-à-face inédits : ' + info.inedits + '/' + info.n
+    + ' · ' + (total ? 'déjà joués ' + total + ' fois' : 'aucun déjà joué');
+}
+// Détail visible (sans survol) des duels déjà joués : « Arthur / Dan ×2 · … ».
+function noveltyDetail(info) {
+  if (!info || !info.repeats.length) return '';
+  const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return 'Déjà croisés : ' + info.repeats.map(r => esc(r.a) + ' / ' + esc(r.b) + ' ×' + r.n).join(' · ');
+}
+function noveltyTitle(info) {
+  if (!info) return '';
+  if (!info.repeats.length) return 'Aucun de ces face-à-face n’avait eu lieu auparavant.';
+  return 'Déjà affrontés avant ce match : ' + info.repeats.map(r => r.a + ' / ' + r.b + ' (' + r.n + ' fois)').join(', ');
+}
+
+function faceOffStats(teamA, teamB, map) {
+  let total = 0, inedits = 0, n = 0;
+  const repeats = [];
+  teamA.forEach(a => teamB.forEach(b => {
+    const c = map[a < b ? a + '|' + b : b + '|' + a] || 0;
+    total += c; n++;
+    if (c === 0) inedits++; else repeats.push({ a, b, n: c });
+  }));
+  return { total, inedits, n, met: n - inedits, repeats };
+}
+
+// Classe les confrontations à proposer :
+//  • un "tour" = des matchs jouables en même temps (aucune équipe en double),
+//    au plus un par terrain réservé ;
+//  • pour chaque tour, on retient l'ensemble de matchs qui (1) occupe le plus de
+//    terrains, (2) fait jouer en priorité les équipes qui ont le moins joué
+//    jusque-là (rotation quand le nombre d'équipes est impair), puis (3) maximise
+//    les affrontements INÉDITS entre joueurs (le moins de paires déjà opposées,
+//    puis le moins de face-à-face cumulés). Le tour 1 est donc purement choisi
+//    sur la nouveauté des adversaires ;
+//  • dans un tour, le match le plus inédit prend le plus petit numéro et le
+//    premier terrain. Résultat déterministe (pas de hasard) pour ne pas changer
+//    d'ordre à chaque synchronisation.
+function scheduleProposals(pending, nTeams, nCourts, courts, opts) {
+  opts = opts || {};
+  const budget = (opts.budget || new Array(nTeams).fill(Infinity)).slice();
+  const maxTours = opts.maxTours !== undefined ? opts.maxTours : Infinity;
+  if (!pending.length) return { list: [], budgetLeft: budget, tours: 0 };
+  const map = opponentCounts();
+  const items = pending.map(p => {
+    const s = faceOffStats(p.teamA, p.teamB, map);
+    return { ...p, inedits: s.inedits, total: s.total, repeats: s.repeats, cost: s.met * 1000 + s.total };
+  });
+  const perTour = Math.max(1, Math.min(Math.floor(nTeams / 2), nCourts > 0 ? nCourts : Infinity));
+  const played = (opts.played || new Array(nTeams).fill(0)).slice();
+  let remaining = items.slice();
+  const out = [];
+  let tour = 0;
+
+  // Les tours s'arrêtent quand le quota de matchs est atteint (au plus
+  // `maxTours` tours, et une équipe n'est plus sélectionnée une fois son
+  // budget épuisé) ou quand il n'y a plus d'affiche possible.
+  while (remaining.length && tour < maxTours) {
+    const cand = remaining.filter(p => budget[p.i] > 0 && budget[p.j] > 0);
+    if (!cand.length) break;
+    tour++;
+    const chosen = bestRound(cand, perTour, played);
+    chosen.sort((x, y) => x.cost - y.cost || x.i - y.i || x.j - y.j);
+    chosen.forEach((p, k) => {
+      played[p.i]++; played[p.j]++; budget[p.i]--; budget[p.j]--;
+      out.push({ ...p, tour, terrain: courts.length ? courts[k % courts.length] : undefined });
+    });
+    remaining = remaining.filter(p => !chosen.includes(p));
+  }
+  return { list: out, budgetLeft: budget, tours: tour };
+}
+
+// ── Quota de matchs par joueur (séance de 1h30 = 3 matchs de 30 min) ────────
+const MATCH_MINUTES = 30;
+function matchesPerPlayer() {
+  const el = document.getElementById('matches-per-player');
+  const n = el ? parseInt(el.value) : 3;
+  return n > 0 ? n : 3;
+}
+function formatDuree(min) {
+  const h = Math.floor(min / 60), m = min % 60;
+  return h ? (h + 'h' + (m ? String(m).padStart(2, '0') : '')) : (m + ' min');
+}
+function onMatchesPerPlayerChange() {
+  const date = document.getElementById('session-select').value;
+  // Garde les scores déjà saisis dans les propositions pas encore enregistrées.
+  const typed = {};
+  generatedMatches.forEach(m => {
+    if (!m.matchRef && (m.s1 !== '' || m.s2 !== '')) typed[m.teamA.join('+') + '|' + m.teamB.join('+')] = [m.s1, m.s2];
+  });
+  rebuildMatchesFromTeams(date);
+  generatedMatches.forEach(m => {
+    const t = !m.matchRef && typed[m.teamA.join('+') + '|' + m.teamB.join('+')];
+    if (t) { m.s1 = t[0]; m.s2 = t[1]; }
+  });
+  renderMatchesList();
+}
+function renderQuotaHint(perPlayer, teamsNow, budget, res, toursLeft) {
+  const dur = document.getElementById('quota-duration');
+  if (dur) dur.textContent = '≈ ' + formatDuree(perPlayer * MATCH_MINUTES) + ' de jeu (matchs de ' + MATCH_MINUTES + ' min)';
+  const el = document.getElementById('quota-hint');
+  if (!el) return;
+  let msg = '';
+  if (teamsNow.length >= 2) {
+    const noRoom = toursLeft <= 0 || budget.every(b => b <= 0);
+    // Tours produits < tours possibles = on a manqué d'affiches inédites (pas
+    // seulement de créneaux) : les équipes avec du budget restant sont citées.
+    const short = res.tours < toursLeft ? teamsNow.filter((t, k) => budget[k] > 0 && res.budgetLeft[k] > 0) : [];
+    if (noRoom) {
+      msg = 'Quota atteint : ' + perPlayer + ' match(s) déjà joués ou enregistrés pour cette date. Augmente le nombre ci-dessus pour proposer d’autres confrontations.';
+    } else if (short.length) {
+      msg = 'Avec ces ' + teamsNow.length + ' équipes, ' + short.map(t => t.players.join('/')).join(' ; ')
+        + (short.length > 1 ? ' n’ont' : ' n’a')
+        + ' pas assez d’adversaires différents pour atteindre ' + perPlayer + ' matchs sans rejouer la même affiche (bouton « Rejouer cette confrontation » si besoin).';
+    }
+  }
+  el.style.display = msg ? '' : 'none';
+  el.textContent = msg;
+}
+
+// Recherche du meilleur ensemble de matchs simultanés. Exhaustive tant que le
+// nombre de combinaisons reste raisonnable (jusqu'à ~12 équipes) ; au-delà, la
+// recherche est plafonnée (NODE_LIMIT) et part des affiches les plus inédites,
+// donc le résultat est au pire celui d'un choix glouton.
+const NODE_LIMIT = 400000;
+function bestRound(remainingIn, perTour, played) {
+  const remaining = remainingIn.length > 66
+    ? remainingIn.slice().sort((x, y) => x.cost - y.cost || x.i - y.i || x.j - y.j)
+    : remainingIn;
+  let best = null, nodes = 0;
+  const cur = [], used = new Set();
+  function better(size, wait, cost) {
+    if (!best) return true;
+    if (size !== best.size) return size > best.size;
+    if (wait !== best.wait) return wait < best.wait;
+    return cost < best.cost;
+  }
+  function dfs(start, wait, cost) {
+    if (cur.length && better(cur.length, wait, cost)) best = { size: cur.length, wait, cost, list: cur.slice() };
+    if (cur.length === perTour || ++nodes > NODE_LIMIT) return;
+    for (let k = start; k < remaining.length; k++) {
+      const p = remaining[k];
+      if (used.has(p.i) || used.has(p.j)) continue;
+      used.add(p.i); used.add(p.j); cur.push(p);
+      dfs(k + 1, wait + played[p.i] + played[p.j], cost + p.cost);
+      cur.pop(); used.delete(p.i); used.delete(p.j);
+    }
+  }
+  dfs(0, 0, 0);
+  return best.list;
+}
+
+// ── Étape 2 : joueurs présents ───────────────────────────────────────────
+function renderPlayersGrid() {
+  const grid = document.getElementById('players-grid');
+  grid.innerHTML = state.players.map(p => {
+    const checked = presentPlayers.includes(p);
+    return '<span class="player-chip' + (checked ? ' checked' : '') + '" onclick="togglePresent(\'' + p.replace(/'/g,"\\'") + '\')">' + p + '</span>';
+  }).join('');
+}
+function togglePresent(p) {
+  if (presentPlayers.includes(p)) {
+    presentPlayers = presentPlayers.filter(x => x !== p);
+    // Dissout ENTIÈREMENT l'équipe du joueur retiré (pas seulement lui) :
+    // sinon son/ses coéquipier(s) restaient seuls dans une "équipe" à 1 seul
+    // joueur, jamais nettoyée (d'où des équipes incomplètes qui s'accumulent).
+    const wasInTeam = teams.some(t => t.players.includes(p));
+    teams = teams.filter(t => !t.players.includes(p));
+    pendingSelection = pendingSelection.filter(x => x !== p);
+    if (wasInTeam) persistTeamSetups();
+  } else {
+    presentPlayers.push(p);
+  }
+  renderPlayersGrid();
+  renderTeams();
+}
+
+// ── Étape 3 : équipes ────────────────────────────────────────────────────
+function assignedPlayers() {
+  return new Set(teams.flatMap(t => t.players));
+}
+function availablePlayers() {
+  const assigned = assignedPlayers();
+  return presentPlayers.filter(p => !assigned.has(p));
+}
+
+// Enregistre l'état courant des équipes dans team_setups[date] IMMÉDIATEMENT
+// après chaque formation/modification — sans attendre l'étape 4. Avant, les
+// équipes n'étaient sauvegardées qu'en cliquant "Générer toutes les
+// confrontations possibles" : si on s'arrêtait à l'étape 3, tout était perdu.
+function persistTeamSetups() {
+  const date = document.getElementById('session-select').value;
+  if (!date) return;
+  if (!state.team_setups) state.team_setups = {};
+  if (teams.length) {
+    state.team_setups[date] = teams.map(t => ({ players: t.players }));
+  } else {
+    delete state.team_setups[date];
+  }
+  docRef.update({ team_setups: state.team_setups }).catch(e => toast('Erreur sauvegarde équipes : ' + e.message));
+}
+
+function renderTeams() {
+  const list = document.getElementById('teams-list');
+  if (teams.length < 2) { swapMode = false; swapSel = null; }
+  if (swapSel && !(teams[swapSel.i] && teams[swapSel.i].players[swapSel.k])) swapSel = null;
+  list.classList.toggle('swap-mode', swapMode);
+  let since = [];
+  try { if (state.matches && state.matches.length) since = teamSinceDays(document.getElementById('session-select').value, teams); } catch (e) { console.error('teamSinceDays:', e); }
+  list.innerHTML = teams.map((t, i) =>
+    '<div class="team-row"><div class="team-label">Équipe ' + (i+1) + '</div>'
+    + '<div class="team-players" style="color:' + TEAM_COLORS[i % TEAM_COLORS.length] + '">'
+    +   t.players.map((p, k) => '<span class="tp' + (swapSel && swapSel.i === i && swapSel.k === k ? ' sel' : '') + '"'
+          + (swapMode ? ' onclick="swapPick(' + i + ',' + k + ')"' : '') + '>' + p + '</span>').join(' + ')
+    + '</div>'
+    + (since[i] !== undefined ? '<div class="team-since' + (getPartnerWeeks() > 0 && isRecentDays(since[i]) ? ' recent' : '') + '">' + sinceText(since[i]) + '</div>' : '')
+    + '<button class="remove-team" onclick="removeTeam(' + i + ')" title="Dissoudre">✕</button></div>'
+  ).join('');
+  renderAvailableGrid();
+  document.getElementById('generate-btn').disabled = teams.length < 2;
+  renderSwapUi();
+  try { renderRecentHint(); } catch (e) { console.error('renderRecentHint:', e); }
+}
+
+// ── Intervertir 2 joueurs de 2 équipes, sans toucher au programme ─────────────
+function renderSwapUi() {
+  const btn = document.getElementById('swap-btn');
+  const hint = document.getElementById('swap-hint');
+  if (!btn || !hint) return;
+  btn.style.display = teams.length >= 2 ? '' : 'none';
+  btn.classList.toggle('swap-on', swapMode);
+  btn.textContent = swapMode ? '✕ Annuler l’échange' : '⇄ Intervertir 2 joueurs';
+  hint.style.display = swapMode ? '' : 'none';
+  if (swapMode) {
+    hint.textContent = swapSel
+      ? 'Touche maintenant un joueur d’une AUTRE équipe pour l’échanger avec ' + teams[swapSel.i].players[swapSel.k] + '.'
+      : 'Touche le premier joueur à échanger, puis un joueur d’une autre équipe. Les matchs prévus gardent leur ordre, leur tour et leur terrain.';
+  }
+}
+
+function toggleSwapMode() {
+  swapMode = !swapMode;
+  swapSel = null;
+  renderTeams();
+}
+
+function swapPick(i, k) {
+  if (!swapMode) return;
+  if (!swapSel) { swapSel = { i, k }; renderTeams(); return; }
+  if (swapSel.i === i) {                       // même équipe : on change / annule la sélection
+    swapSel = (swapSel.k === k) ? null : { i, k };
+    renderTeams();
+    return;
+  }
+  swapPlayers(swapSel, { i, k });
+}
+
+function swapPlayers(selA, selB) {
+  const date = document.getElementById('session-select').value;
+  if (!date || !teams[selA.i] || !teams[selB.i]) return;
+  const oldA = [...teams[selA.i].players], oldB = [...teams[selB.i].players];
+  const a = oldA[selA.k], b = oldB[selB.k];
+  const newA = oldA.map(p => p === a ? b : p);
+  const newB = oldB.map(p => p === b ? a : p);
+  const mapSide = side => (!Array.isArray(side)) ? side
+    : sameTeam(side, oldA) ? [...newA] : sameTeam(side, oldB) ? [...newB] : side;
+  const involves = m => [m.team1, m.team2].some(t => Array.isArray(t) && (sameTeam(t, oldA) || sameTeam(t, oldB)));
+
+  const forDate = (state.matches || []).filter(m => m.sessionDate === date);
+  const nPlanned = forDate.filter(m => !Array.isArray(m.score) && involves(m)).length;
+  const nPlayed = forDate.filter(m => Array.isArray(m.score) && involves(m)).length;
+  const unsaved = generatedMatches.filter(r => !r.matchRef);
+
+  // Scores tapés dans les champs mais pas encore enregistrés : le réaffichage
+  // après l'échange les effacerait. On demande de les enregistrer d'abord.
+  const dirty = generatedMatches.some(r => {
+    const has = r.s1 !== '' && r.s2 !== '';
+    if (!r.matchRef) return has;
+    const cur = Array.isArray(r.matchRef.score) ? r.matchRef.score : null;
+    const val = has ? [parseInt(r.s1) || 0, parseInt(r.s2) || 0] : null;
+    return JSON.stringify(cur) !== JSON.stringify(val);
+  });
+  if (dirty) {
+    alert('Des scores saisis ne sont pas encore enregistrés. Clique d’abord sur « Enregistrer les matchs », puis refais l’échange.');
+    return;
+  }
+
+  let msg = 'Intervertir ' + a + ' (équipe ' + (selA.i + 1) + ') et ' + b + ' (équipe ' + (selB.i + 1) + ') ?\n';
+  msg += '\n• Matchs prévus concernés : ' + nPlanned + ' — même ordre, même tour, même terrain, seuls les noms changent.';
+  if (nPlayed) msg += '\n• Matchs déjà joués : ' + nPlayed + ' — inchangés.';
+  if (unsaved.length) msg += '\n• ' + unsaved.length + ' confrontation(s) affichée(s) mais pas encore enregistrée(s) : elles seront enregistrées SANS score pour figer le programme (sinon elles seraient recalculées avec les nouvelles équipes).';
+  if (!confirm(msg)) return;
+
+  const newTeamsList = teams.map((t, idx) => ({ players: idx === selA.i ? newA : idx === selB.i ? newB : [...t.players] }));
+  const toCreate = unsaved.map(r => {
+    const m = { sessionDate: date, team1: [...mapSide(r.teamA)], team2: [...mapSide(r.teamB)], scoreMode: 'total', score: null };
+    if (r.ordre !== undefined) m.ordre = r.ordre;     // champs facultatifs : Firestore refuse undefined
+    if (r.tour !== undefined) m.tour = r.tour;
+    if (r.terrain) m.terrain = r.terrain;
+    return m;
+  });
+
+  let result = null;
+  db.runTransaction(tx => tx.get(docRef).then(snap => {
+    const data = (snap && snap.data && snap.data()) || {};
+    const matches = (data.matches || []).map(m => ({ ...m }));
+    matches.forEach(m => {
+      if (m.sessionDate !== date || Array.isArray(m.score)) return;   // jamais les matchs déjà joués
+      m.team1 = mapSide(m.team1); m.team2 = mapSide(m.team2);
+    });
+    const key = (m) => [m.team1, m.team2].map(t => (t || []).slice().sort().join('+')).sort().join(' vs ');
+    toCreate.forEach(nm => {
+      const dup = matches.some(m => m.sessionDate === date && key(m) === key(nm) && (m.ordre === nm.ordre));
+      if (!dup) matches.push(nm);
+    });
+    const setups = { ...(data.team_setups || {}) };
+    setups[date] = newTeamsList.map(t => ({ players: [...t.players] }));
+    tx.update(docRef, { matches, team_setups: setups });
+    result = { matches, setups };
+  })).then(() => {
+    state.matches = result.matches;
+    state.team_setups = result.setups;
+    teams[selA.i].players = newA;
+    teams[selB.i].players = newB;
+    swapMode = false; swapSel = null;
+    renderTeams();
+    rebuildMatchesFromTeams(date);
+    renderExistingMatches();
+    toast('✓ ' + a + ' ⇄ ' + b + ' : programme inchangé');
+  }).catch(e => toast('Erreur : ' + e.message));
+}
+
+function renderAvailableGrid() {
+  const grid = document.getElementById('available-grid');
+  const avail = availablePlayers();
+  document.getElementById('avail-hint').style.display = avail.length ? '' : 'none';
+  grid.innerHTML = avail.map(p =>
+    '<span class="avail-chip' + (pendingSelection.includes(p) ? ' selected' : '') + '" onclick="pickForTeam(\'' + p.replace(/'/g,"\\'") + '\')">' + p + '</span>'
+  ).join('') || '<span style="color:var(--muted);font-size:11px">Tous les joueurs présents ont une équipe.</span>';
+}
+
+function pickForTeam(p) {
+  if (pendingSelection.includes(p)) { pendingSelection = pendingSelection.filter(x => x !== p); renderAvailableGrid(); return; }
+  pendingSelection.push(p);
+  if (pendingSelection.length === 2) {
+    teams.push({ id: Date.now()+Math.random(), players: [...pendingSelection] });
+    pendingSelection = [];
+    renderTeams();
+    persistTeamSetups();
+  } else {
+    renderAvailableGrid();
+  }
+}
+
+function removeTeam(i) {
+  teams.splice(i, 1);
+  renderTeams();
+  // Les couleurs suivent le rang de l'équipe : dissoudre l'une décale les autres,
+  // on redessine donc aussi les confrontations déjà affichées.
+  if (generatedMatches.length) renderMatchesList();
+  persistTeamSetups();
+}
+
+function autoFormTeams() {
+  let avail = availablePlayers();
+  // Mélange (Fisher-Yates)
+  for (let i = avail.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [avail[i], avail[j]] = [avail[j], avail[i]];
+  }
+  while (avail.length >= 2) {
+    teams.push({ id: Date.now()+Math.random(), players: [avail.pop(), avail.pop()] });
+  }
+  pendingSelection = [];
+  renderTeams();
+  persistTeamSetups();
+  if (avail.length === 1) toast('⚠️ ' + avail[0] + ' reste sans équipe (nombre impair)');
+  document.getElementById('strategy-hint').textContent = '';
+}
+
+// ── Historique : niveau moyen par joueur (jeux gagnés par match, tous matchs
+// avec score connu) — sert de base à l'équilibrage.
+function playerSkill(p) {
+  let jeux = 0, matchs = 0;
+  (state.matches || []).forEach(m => {
+    if (!Array.isArray(m.score)) return;
+    if (m.team1.includes(p)) { jeux += m.score[0]; matchs++; }
+    else if (m.team2.includes(p)) { jeux += m.score[1]; matchs++; }
+  });
+  return matchs > 0 ? jeux / matchs : null; // null = pas d'historique
+}
+
+// ── Historique : nombre de fois où deux joueurs ont déjà fait équipe ensemble
+function partnerCount(a, b) {
+  let count = 0;
+  (state.matches || []).forEach(m => {
+    if ((m.team1.includes(a) && m.team1.includes(b)) || (m.team2.includes(a) && m.team2.includes(b))) count++;
+  });
+  return count;
+}
+
+function formTeamsBalanced() {
+  let avail = availablePlayers();
+  if (avail.length < 2) return;
+
+  const skills = avail.map(p => ({ p, s: playerSkill(p) }));
+  const known = skills.filter(x => x.s !== null).map(x => x.s);
+  const avgSkill = known.length ? known.reduce((a,b)=>a+b,0) / known.length : 0;
+  skills.forEach(x => { if (x.s === null) x.s = avgSkill; }); // pas d'historique = niveau moyen supposé
+  skills.sort((a,b) => b.s - a.s); // du meilleur au moins bon
+
+  // Appariement "serpent" : le meilleur avec le moins bon, etc. — équilibre les
+  // équipes entre elles plutôt que de regrouper les meilleurs ensemble.
+  let lo = 0, hi = skills.length - 1;
+  const noHistory = skills.some(x => playerSkill(x.p) === null);
+  while (lo < hi) {
+    teams.push({ id: Date.now()+Math.random(), players: [skills[lo].p, skills[hi].p] });
+    lo++; hi--;
+  }
+  pendingSelection = [];
+  renderTeams();
+  persistTeamSetups();
+  if (lo === hi) toast('⚠️ ' + skills[lo].p + ' reste sans équipe (nombre impair)');
+  document.getElementById('strategy-hint').textContent = noHistory
+    ? 'Équilibrage basé sur les jeux gagnés/match — certains joueurs sans historique ont été supposés de niveau moyen.'
+    : 'Équilibrage basé sur les jeux gagnés/match, tous matchs confondus.';
+}
+
+// Fenêtre "récente" pour éviter de remettre les mêmes duos : les 28 jours qui
+// précèdent la date de la séance + la séance elle-même (manches précédentes).
+const PARTNER_WEEKS_KEY = LSK('padel_partner_weeks');
+const PARTNER_WEEKS_DEFAULT = 4, PARTNER_WEEKS_MAX = 12;
+function getPartnerWeeks() {
+  let v = PARTNER_WEEKS_DEFAULT;
+  try {
+    const raw = localStorage.getItem(PARTNER_WEEKS_KEY);
+    if (raw !== null && raw !== '') { const n = parseInt(raw, 10); if (n >= 0 && n <= PARTNER_WEEKS_MAX) v = n; }
+  } catch (e) {}
+  return v;
+}
+function recentDays() { return getPartnerWeeks() * 7; }
+function weeksPhrase(n) { return n === 1 ? 'la dernière semaine' : 'ces ' + n + ' dernières semaines'; }
+function initPartnerWeeksSelect() {
+  const sel = document.getElementById('partner-weeks');
+  if (!sel) return;
+  let h = '';
+  for (let n = 0; n <= PARTNER_WEEKS_MAX; n++) h += '<option value="' + n + '">' + (n === 0 ? '0 (ne pas en tenir compte)' : n + (n === 1 ? ' semaine' : ' semaines')) + '</option>';
+  sel.innerHTML = h;
+  sel.value = String(getPartnerWeeks());
+}
+function onPartnerWeeksChange() {
+  const v = parseInt(document.getElementById('partner-weeks').value, 10);
+  try { localStorage.setItem(PARTNER_WEEKS_KEY, String(v)); } catch (e) {}
+  renderTeams(); // met à jour les pastilles orange et le message ; ne touche pas aux équipes
+}
+function isoMinusDays(iso, days) {
+  const d = new Date(iso + 'T12:00:00');
+  d.setDate(d.getDate() - days);
+  const pad = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
+// Ensemble des duos (clé "A||B", noms triés) formés dans la fenêtre. Un match
+// d'une autre date doit avoir un score (réellement joué) ; ceux de la date
+// elle-même comptent même sans score (programme de la manche en cours).
+function recentPartnerPairs(date) {
+  const set = new Set();
+  if (!date) return set;
+  const from = isoMinusDays(date, recentDays());
+  (state.matches || []).forEach(m => {
+    if (!m.sessionDate || m.sessionDate < from || m.sessionDate > date) return;
+    if (m.sessionDate !== date && !Array.isArray(m.score)) return;
+    [m.team1, m.team2].forEach(t => {
+      const pl = [...new Set((t || []))];
+      if (pl.length === 2) set.add(pl.slice().sort().join('||'));
+    });
+  });
+  return set;
+}
+const pairKey = (a, b) => [a, b].sort().join('||');
+
+// Dernière date où chaque duo a fait équipe, sur TOUT l'historique jusqu'à la
+// date de la séance (Map "A||B" -> "AAAA-MM-JJ"). On ignore les matchs du jour
+// dont les deux côtés sont des équipes actuelles : ce sont les matchs
+// programmés POUR ces équipes, pas un partenariat antérieur. Un match d'une
+// autre date doit avoir un score (réellement joué).
+function lastPartneredDates(date, teamsArr) {
+  const last = new Map();
+  if (!date) return last;
+  const cur = new Set(teamsArr.filter(t => t.players.length === 2).map(t => pairKey(t.players[0], t.players[1])));
+  (state.matches || []).forEach(m => {
+    if (!m.sessionDate || m.sessionDate > date) return;
+    const sides = [m.team1, m.team2].map(t => [...new Set(t || [])]).filter(t => t.length === 2).map(t => pairKey(t[0], t[1]));
+    if (m.sessionDate === date) {
+      if (sides.length === 2 && sides.every(k => cur.has(k))) return; // programme des équipes actuelles
+    } else if (!Array.isArray(m.score)) {
+      return;                                                           // match prévu mais jamais joué
+    }
+    sides.forEach(k => { if (!last.has(k) || last.get(k) < m.sessionDate) last.set(k, m.sessionDate); });
+  });
+  return last;
+}
+function daysBetween(fromIso, toIso) {
+  return Math.round((new Date(toIso + 'T12:00:00') - new Date(fromIso + 'T12:00:00')) / 86400000);
+}
+// Pour chaque équipe : jours depuis le dernier duo (null = jamais).
+function teamSinceDays(date, teamsArr) {
+  const last = lastPartneredDates(date, teamsArr);
+  return teamsArr.map(t => {
+    if (t.players.length !== 2) return undefined;
+    const d = last.get(pairKey(t.players[0], t.players[1]));
+    return d ? daysBetween(d, date) : null;
+  });
+}
+// Récent = au plus N semaines (1 à 7 jours = 1 semaine, etc.), cohérent avec l'affichage.
+const isRecentDays = days => days !== null && days !== undefined && Math.ceil(days / 7) <= getPartnerWeeks();
+function sinceText(days) {
+  if (days === undefined) return '';
+  if (days === null) return 'Ensemble : jamais';
+  if (days <= 0) return 'Ensemble : cette séance';
+  return 'Ensemble : il y a ' + Math.ceil(days / 7) + ' sem.';
+}
+function recentRepeatsForTeams(date, teamsArr) {
+  const since = teamSinceDays(date, teamsArr);
+  return teamsArr.filter((t, i) => getPartnerWeeks() > 0 && isRecentDays(since[i])).map(t => t.players);
+}
+
+function renderRecentHint() {
+  const el = document.getElementById('recent-hint');
+  if (!el) return;
+  const date = document.getElementById('session-select').value;
+  const weeks = getPartnerWeeks();
+  if (!teams.length || !weeks || !(state.matches && state.matches.length)) { el.textContent = ''; el.style.color = ''; return; }
+  const again = recentRepeatsForTeams(date, teams);
+  el.textContent = again.length
+    ? '⚠️ ' + again.length + ' duo' + (again.length > 1 ? 's ont' : ' a') + ' déjà joué ensemble ' + weeksPhrase(weeks) + ' : '
+        + again.map(pr => pr.join(' + ')).join(' ; ') + '.'
+    : '✓ Aucun de ces duos n\u2019a joué ensemble ' + weeksPhrase(weeks) + '.';
+  el.style.color = again.length ? 'var(--warn, #ffb347)' : '';
+}
+
+// Meilleur appariement parfait de `players` (nombre pair) : coût minimal par
+// programmation dynamique sur sous-ensembles (n <= 20). cost(a,b) = nombre.
+function bestPairing(players, cost) {
+  const n = players.length;
+  const full = (1 << n) - 1;
+  const dp = new Float64Array(full + 1).fill(Infinity);
+  const pick = new Int32Array(full + 1).fill(-1);
+  dp[0] = 0;
+  for (let mask = 0; mask < full; mask++) {
+    if (dp[mask] === Infinity) continue;
+    let i = 0;
+    while (mask & (1 << i)) i++;              // plus petit joueur pas encore placé
+    for (let j = i + 1; j < n; j++) {
+      if (mask & (1 << j)) continue;
+      const nm = mask | (1 << i) | (1 << j);
+      const c = dp[mask] + cost(players[i], players[j]);
+      if (c < dp[nm]) { dp[nm] = c; pick[nm] = (i << 8) | j; }
+    }
+  }
+  const pairs = [];
+  let mask = full;
+  while (mask) {
+    const pk = pick[mask];
+    const i = pk >> 8, j = pk & 255;
+    pairs.push([players[i], players[j]]);
+    mask &= ~((1 << i) | (1 << j));
+  }
+  return pairs;
+}
+
+function formTeamsVariedPartners() {
+  let avail = availablePlayers();
+  if (avail.length < 2) return;
+
+  const date = document.getElementById('session-select').value;
+  const recent = recentPartnerPairs(date);
+  const noHistory = !(state.matches && state.matches.length);
+  let leftover = null;
+  let pairs = [];
+
+  if (avail.length <= 20) {
+    // Nombre impair : le joueur sans équipe est tiré au hasard (comme avant), puis
+    // on apparie les autres de façon optimale.
+    const pool = avail.slice();
+    if (pool.length % 2 === 1) leftover = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+    // Coût = (duo récent ? énorme : 0) + nb de fois formé depuis le début + petit
+    // aléa (< 0,01 par duo, jamais de quoi inverser un écart d'une unité).
+    const jitter = {};
+    pool.forEach(a => pool.forEach(b => { if (a < b) jitter[pairKey(a, b)] = Math.random() * 0.01; }));
+    const cost = (a, b) => (recent.has(pairKey(a, b)) ? 1e6 : 0) + partnerCount(a, b) + (jitter[pairKey(a, b)] || 0);
+    pairs = bestPairing(pool, cost);
+  } else {
+    // Très grand groupe : ancien tirage glouton (duos les moins formés d'abord),
+    // en écartant les duos récents tant qu'il reste un autre choix.
+    const pool = avail.slice();
+    while (pool.length >= 2) {
+      const p1 = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+      let best = [], bestC = Infinity;
+      pool.forEach(p2 => {
+        const c = (recent.has(pairKey(p1, p2)) ? 1e6 : 0) + partnerCount(p1, p2);
+        if (c < bestC) { bestC = c; best = [p2]; } else if (c === bestC) best.push(p2);
+      });
+      const p2 = best[Math.floor(Math.random() * best.length)];
+      pool.splice(pool.indexOf(p2), 1);
+      pairs.push([p1, p2]);
+    }
+    if (pool.length === 1) leftover = pool[0];
+  }
+
+  pairs.forEach(pr => teams.push({ id: Date.now() + Math.random(), players: pr }));
+  pendingSelection = [];
+  renderTeams();
+  persistTeamSetups();
+  if (leftover) toast('⚠️ ' + leftover + ' reste sans équipe (nombre impair)');
+
+  const wk = getPartnerWeeks();
+  document.getElementById('strategy-hint').textContent = noHistory
+    ? 'Aucun historique de matchs trouvé — équivaut à un tirage au hasard pour cette fois.'
+    : (wk > 0 ? 'Priorité aux duos qui n\u2019ont pas joué ensemble ' + weeksPhrase(wk) + ', puis aux duos les moins souvent formés depuis le début.'
+              : 'Récence ignorée (réglage à 0) : priorité aux duos les moins souvent formés depuis le début.');
+  renderRecentHint(); // les équipes sont déjà à l'écran : on recalcule le détail
+}
+
+// Manche suivante : vide juste la composition d'équipes EN COURS pour
+// pouvoir en former une nouvelle (partenaires différents), SANS toucher aux
+// confrontations déjà enregistrées lors des manches précédentes — à la
+// différence de "Tout réinitialiser", qui propose de les supprimer. Les
+// équipes précédentes restent visibles dans "Déjà enregistrés pour cette
+// date" (étape 4) via leurs matchs, et "Varier les partenaires" évite déjà
+// naturellement de reproposer les mêmes duos d'une manche à l'autre.
+function newRound() {
+  teams = [];
+  pendingSelection = [];
+  const date = document.getElementById('session-select').value;
+  renderExistingMatches(); // l'historique (état déjà en mémoire) reste visible immédiatement
+
+  // Recompose tout de suite une nouvelle équipe (partenaires différents),
+  // au lieu de juste vider et attendre un second clic — c'est le but même
+  // du bouton "Manche suivante".
+  if (availablePlayers().length >= 2) {
+    formTeamsVariedPartners(); // forme les équipes + persiste + son propre message dans strategy-hint
+    toast('🆕 Nouvelle manche : équipes reformées');
+  } else {
+    renderTeams();
+    document.getElementById('strategy-hint').textContent = 'Pas assez de joueurs disponibles pour former une nouvelle équipe.';
+  }
+  rebuildMatchesFromTeams(date);
+}
+
+function resetTeams() {
+  const date = document.getElementById('session-select').value;
+
+  // Si des confrontations ont déjà été générées ET enregistrées pour cette
+  // date (state.matches), on propose de les supprimer aussi — sinon elles
+  // resteraient liées à des équipes qui n'existent plus.
+  const existingMatches = (state.matches || []).filter(m => m.sessionDate === date);
+  let alsoDeleteMatches = false;
+  if (existingMatches.length) {
+    alsoDeleteMatches = confirm(
+      existingMatches.length + ' match(s) déjà enregistré(s) pour cette date.\n' +
+      'Les supprimer aussi en réinitialisant les équipes ?'
+    );
+  }
+
+  teams = [];
+  pendingSelection = [];
+  generatedMatches = [];
+  renderTeams();
+  renderMatchesList();
+  document.getElementById('strategy-hint').textContent = '';
+
+  const updates = {};
+  if (state.team_setups && state.team_setups[date]) {
+    delete state.team_setups[date];
+    updates.team_setups = state.team_setups;
+  }
+  if (alsoDeleteMatches) {
+    state.matches = (state.matches || []).filter(m => m.sessionDate !== date);
+    updates.matches = state.matches;
+  }
+  if (Object.keys(updates).length) {
+    docRef.update(updates).catch(e => toast('Erreur : ' + e.message));
+  }
+  renderExistingMatches();
+  if (alsoDeleteMatches) toast('✓ Équipes et matchs réinitialisés pour cette date');
+}
+
+// ── Étape 4 : générer toutes les confrontations possibles ──────────────
+function generateMatches() {
+  const date = document.getElementById('session-select').value;
+  rebuildMatchesFromTeams(date);
+  toast(generatedMatches.length + ' confrontation(s) générée(s)');
+  persistTeamSetups(); // déjà sauvegardées à l'étape 3, mais on s'assure que c'est à jour
+}
+
+// Ajoute une confrontation supplémentaire ENTRE LES MÊMES ÉQUIPES qu'une
+// ligne existante (ex. rejouer un 2e ou 3e match entre les 2 mêmes équipes,
+// utile en particulier quand il n'y a que 2 équipes constituées).
+function addExtraMatch(i) {
+  const src = generatedMatches[i];
+  if (!src) return;
+  // Rejouer = un match de plus, joué après les autres (nouvel ordre, nouveau
+  // tour) ; on garde le terrain de la ligne d'origine.
+  const ordres = generatedMatches.map(m => Number(m.ordre) || 0);
+  const tours = generatedMatches.map(m => Number(m.tour) || 0);
+  const extra = { teamA: src.teamA, teamB: src.teamB, s1: '', s2: '', saved: false, pending: false, matchRef: null };
+  if (src.ordre !== undefined) {
+    extra.ordre = Math.max(generatedMatches.length, ...ordres) + 1;
+    extra.tour = Math.max(0, ...tours) + 1;
+    extra.terrain = src.terrain;
+  }
+  generatedMatches.push(extra);
+  renderMatchesList();
+}
+
+function renderExistingMatches() {
+  const date = document.getElementById('session-select').value;
+  const existing = state.matches.filter(m => m.sessionDate === date);
+  const el = document.getElementById('existing-matches');
+  if (existing.length === 0) { el.innerHTML = ''; return; }
+  // m.score peut être null (match enregistré sans résultat, ex. via le bouton
+  // "+ Match" de la page principale sans score saisi) : sans ce garde-fou,
+  // m.score[0] plantait ici et interrompait le reste de onSessionChange()
+  // AVANT le rendu de l'étape 4 "Confrontations" — ce qui laissait affichées
+  // les confrontations de la date précédemment sélectionnée.
+  el.innerHTML = '<div class="existing-list">Déjà enregistrés pour cette date (' + existing.length + ') :<br>'
+    + existing.map(m => {
+        const scoreLabel = Array.isArray(m.score) ? (m.score[0] + '-' + m.score[1]) : 'score non saisi';
+        return '• ' + m.team1.join('/') + ' ' + scoreLabel + ' ' + m.team2.join('/');
+      }).join('<br>')
+    + '</div>';
+}
+
+function renderMatchesList() {
+  const el = document.getElementById('matches-list');
+  document.getElementById('save-row').style.display = generatedMatches.length ? '' : 'none';
+  // Les scores restent TOUJOURS modifiables ici, y compris pour une
+  // confrontation déjà enregistrée avec un résultat — "Enregistrer les
+  // matchs" met à jour le score existant plutôt que d'en recréer un.
+  const hintEl = document.getElementById('order-hint');
+  if (hintEl) {
+    const hasProposals = generatedMatches.some(m => !m.matchRef && m.ordre !== undefined);
+    hintEl.style.display = hasProposals ? '' : 'none';
+    hintEl.textContent = 'Confrontations classées pour que les adversaires se soient le moins affrontés par le passé (tout l’historique de matchs) ; '
+      + 'un tour = des matchs en même temps, un par terrain réservé. '
+      + (currentCourts.length
+          ? 'Terrains réservés ce jour : ' + currentCourts.join(', ') + '.'
+          : 'Aucun terrain réservé trouvé pour cette date : numéros d’ordre sans terrain.');
+  }
+  let lastTour = null;
+  el.innerHTML = generatedMatches.map((m, i) => {
+    let head = '';
+    if (m.tour !== undefined && m.tour !== lastTour) {
+      lastTour = m.tour;
+      head = '<div class="tour-head">Tour ' + m.tour + '</div>';
+    }
+    const chips = [];
+    if (m.ordre !== undefined) chips.push('<span class="chip-ordre">N° ' + m.ordre + '</span>');
+    if (m.terrain) chips.push('<span class="chip-terrain">Terrain ' + courtLabel(m.terrain) + '</span>');
+    const nouveaute = m.info
+      ? '<span class="chip-nouv" title="' + noveltyTitle(m.info).replace(/"/g, '&quot;') + '">' + noveltyLabel(m.info) + '</span>' : '';
+    const detail = m.info ? noveltyDetail(m.info) : '';
+    return head + '<div class="match-row' + (m.saved ? ' saved' : '') + '">'
+    + (chips.length || nouveaute ? '<div class="match-meta">' + chips.join('') + nouveaute + '</div>' : '')
+    + (detail ? '<div class="match-nouv-detail">' + detail + '</div>' : '')
+    + (m.pending ? '<div class="match-tag">Déjà enregistré — score à compléter</div>'
+        : m.saved ? '<div class="match-tag">Déjà enregistré — modifiable</div>' : '')
+    + '<div class="side a"' + (teamColorOf(m.teamA) ? ' style="color:' + teamColorOf(m.teamA) + '"' : '') + '>' + m.teamA.join(' + ') + '</div>'
+    + '<input type="number" min="0" value="' + m.s1 + '" oninput="updateScore(' + i + ',0,this.value)">'
+    + '<div class="vs">VS</div>'
+    + '<input type="number" min="0" value="' + m.s2 + '" oninput="updateScore(' + i + ',1,this.value)">'
+    + '<div class="side b"' + (teamColorOf(m.teamB) ? ' style="color:' + teamColorOf(m.teamB) + '"' : '') + '>' + m.teamB.join(' + ') + '</div>'
+    + '<div class="btn-row" style="width:100%;gap:6px">'
+    +   '<button class="btn secondary" style="font-size:9px;padding:3px 10px;flex:1" onclick="addExtraMatch(' + i + ')">+ Rejouer cette confrontation</button>'
+    +   '<button class="btn secondary" style="font-size:9px;padding:3px 10px;color:var(--danger);border-color:var(--danger)" onclick="deleteMatchRow(' + i + ')" title="Supprimer">🗑️</button>'
+    + '</div>'
+    + '</div>';
+  }).join('');
+}
+
+// Supprime une confrontation directement depuis cette page. Si elle est déjà
+// enregistrée (matchRef), c'est une suppression définitive dans Firebase
+// (confirmation demandée, comme dans l'onglet "Matchs de la séance" de la
+// page principale) ; si c'est une simple proposition pas encore enregistrée,
+// on la retire juste de la liste, sans rien écrire.
+function deleteMatchRow(i) {
+  const m = generatedMatches[i];
+  if (!m) return;
+
+  if (!m.matchRef) {
+    generatedMatches.splice(i, 1);
+    // Renumérote les lignes pas encore enregistrées pour ne pas laisser de trou
+    // dans la numérotation (les terrains et tours restent ceux calculés).
+    const saved = generatedMatches.filter(x => x.matchRef);
+    let n = Math.max(saved.length, ...saved.map(x => Number(x.ordre) || 0));
+    generatedMatches.forEach(x => { if (!x.matchRef && x.ordre !== undefined) x.ordre = ++n; });
+    renderMatchesList();
+    return;
+  }
+
+  if (!confirm('Supprimer définitivement cette confrontation (' + m.teamA.join('/') + ' vs ' + m.teamB.join('/') + ') ?')) return;
+  const idx = state.matches.indexOf(m.matchRef);
+  if (idx !== -1) state.matches.splice(idx, 1);
+
+  docRef.update({ matches: state.matches }).then(() => {
+    toast('✓ Confrontation supprimée');
+    const date = document.getElementById('session-select').value;
+    rebuildMatchesFromTeams(date);
+    renderExistingMatches();
+  }).catch(e => toast('Erreur : ' + e.message));
+}
+
+function updateScore(i, side, val) {
+  generatedMatches[i][side === 0 ? 's1' : 's2'] = val;
+}
+
+// ── Étape 5 : enregistrement groupé ──────────────────────────────────────
+// Les scores restent modifiables même après enregistrement (voir
+// renderMatchesList) : ce bouton traite donc TOUTES les lignes, pas
+// seulement celles pas encore enregistrées — une ligne déjà enregistrée et
+// non modifiée n'entraîne simplement aucune écriture.
+function saveAllMatches() {
+  const date = document.getElementById('session-select').value;
+  if (!state.matches) state.matches = [];
+  let updated = 0, created = 0;
+
+  generatedMatches.forEach(m => {
+    const hasScore = m.s1 !== '' && m.s2 !== '';
+    const score = hasScore ? [parseInt(m.s1) || 0, parseInt(m.s2) || 0] : null;
+
+    // Confrontation déjà présente dans state.matches (avec ou sans score) :
+    // on met à jour son score EN PLACE, sans créer de doublon. On revérifie
+    // sa position au moment d'enregistrer (state.matches a pu être remplacé
+    // entre-temps par une synchronisation Firebase) ; si on ne le retrouve
+    // plus, on la recrée.
+    const idx = m.matchRef ? state.matches.indexOf(m.matchRef) : -1;
+    if (idx !== -1) {
+      const changed = JSON.stringify(state.matches[idx].score) !== JSON.stringify(score);
+      if (changed) { state.matches[idx].score = score; updated++; }
+    } else {
+      const newMatch = { sessionDate: date, team1: m.teamA, team2: m.teamB, scoreMode: 'total', score };
+      // Champs facultatifs (Firestore refuse les valeurs undefined) : numéro
+      // d'ordre, tour et terrain, mémorisés pour que la numérotation reste
+      // stable une fois les matchs enregistrés.
+      if (m.ordre !== undefined) newMatch.ordre = m.ordre;
+      if (m.tour !== undefined) newMatch.tour = m.tour;
+      if (m.terrain) newMatch.terrain = m.terrain;
+      state.matches.push(newMatch);
+      m.matchRef = newMatch; // pour qu'une modification ultérieure de cette même ligne mette à jour, sans doublon
+      created++;
+    }
+    m.saved = hasScore;
+    m.pending = !hasScore;
+  });
+
+  if (!updated && !created) { toast('Rien à modifier'); return; }
+
+  docRef.update({ matches: state.matches }).then(() => {
+    const parts = [];
+    if (created) parts.push(created + ' nouveau(x)');
+    if (updated) parts.push(updated + ' score(s) mis à jour');
+    toast('✓ ' + parts.join(', '));
+    renderMatchesList();
+    renderExistingMatches();
+  }).catch(e => toast('Erreur : ' + e.message));
+}
+
+// ── Admin lock (même mécanisme que le tracker principal ; localStorage pour
+// persister entre les pages et entre les relances de l'appli installée) ──
+function toggleAdmin() {
+  if (!document.body.classList.contains('locked')) {
+    document.body.classList.add('locked');
+    localStorage.removeItem(LSK('padel-admin'));
+    const btn = document.getElementById('lock-btn');
+    btn.textContent = '🔒 Admin'; btn.classList.remove('unlocked');
+    updateNavAdmin();
+  } else {
+    document.getElementById('admin-pwd-input').value = '';
+    document.getElementById('admin-error').style.display = 'none';
+    document.getElementById('admin-modal').classList.add('open');
+    setTimeout(() => document.getElementById('admin-pwd-input').focus(), 100);
+  }
+}
+function checkPassword() {
+  const input = document.getElementById('admin-pwd-input').value;
+  if (input === ADMIN_PWD) {
+    document.body.classList.remove('locked');
+    localStorage.setItem(LSK('padel-admin'), '1');
+    document.getElementById('admin-modal').classList.remove('open');
+    const btn = document.getElementById('lock-btn');
+    btn.textContent = '🔓 Admin'; btn.classList.add('unlocked');
+    updateNavAdmin();
+  } else {
+    document.getElementById('admin-error').style.display = 'block';
+  }
+}
+function initAdmin() {
+  document.body.classList.add('locked');
+  if (localStorage.getItem(LSK('padel-admin')) === '1') {
+    document.body.classList.remove('locked');
+    const btn = document.getElementById('lock-btn');
+    btn.textContent = '🔓 Admin'; btn.classList.add('unlocked');
+  }
+  updateNavAdmin();
+}
+function updateNavAdmin() {
+  const isAdmin = localStorage.getItem(LSK('padel-admin')) === '1';
+  document.querySelectorAll('.app-nav-admin').forEach(el => {
+    if (!el.classList.contains('current')) el.classList.toggle('show', isAdmin);
+  });
+}
+window.addEventListener('storage', (e) => { if (e.key === LSK('padel-admin')) updateNavAdmin(); });
+
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+try { initPartnerWeeksSelect(); } catch (e) { console.error('initPartnerWeeksSelect:', e); }
+initAdmin();
+</script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
+// ── Bouton d'installation persistant (même logique que Padel-tracke-firebase.html) ──
+let deferredInstallPrompt = null;
+function isIOSDevice() {
+  return /iP(hone|od|ad)/.test(navigator.platform)
+    || (navigator.userAgent.includes('Mac') && 'ontouchend' in document);
+}
+function isStandaloneApp() {
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+function updateInstallButtonVisibility() {
+  const btn = document.getElementById('install-btn');
+  if (!btn) return;
+  if (isStandaloneApp()) { btn.style.display = 'none'; return; }
+  btn.style.display = (isIOSDevice() || deferredInstallPrompt) ? 'inline-block' : 'none';
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  updateInstallButtonVisibility();
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  updateInstallButtonVisibility();
+});
+function onInstallBtnClick() {
+  if (isIOSDevice()) {
+    document.getElementById('install-ios-modal').classList.add('open');
+    return;
+  }
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  deferredInstallPrompt.userChoice.finally(() => {
+    deferredInstallPrompt = null;
+    updateInstallButtonVisibility();
+  });
+}
+updateInstallButtonVisibility();
+</script>
+
+</body>
+</html>
