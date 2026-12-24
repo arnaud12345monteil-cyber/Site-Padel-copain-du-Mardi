@@ -16,7 +16,7 @@ window.PADEL_CONFIG = {
   adminPassword: "0380",
 
   // ── Base Firebase (voir le guide, étape 1) ──────────────────────────
-  const firebaseConfig = {
+  firebase = {
   apiKey: "AIzaSyAyhOhxTkGmEcTEcKQZjFUZTq9ofRzORO8",
   authDomain: "padel-map-2e0e7.firebaseapp.com",
   projectId: "padel-map-2e0e7",
