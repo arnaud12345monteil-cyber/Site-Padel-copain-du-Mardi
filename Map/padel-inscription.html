@@ -7,6 +7,10 @@
 
   HISTORIQUE DES VERSIONS DE CE KIT
   ─────────────────────────────────
+  v1.1 — 2026-12-24
+    Message « Configuration incomplète » détaillé : adresse exacte où la page cherche config.js,
+    test direct du fichier (introuvable / erreur de syntaxe), clés trouvées et valeurs manquantes.
+
   v1.0 — 2026-12-24
     Version initiale, dérivée de padel-inscription v1.13 (site d'origine, 24/12/2026).
     À partir d'ici, ce fichier évolue seul : ajouter ici une entrée par modification
@@ -213,19 +217,45 @@
     storagePrefix: 'g2_'
   };
   /*END-CFG-DEFAULTS*/
-  var c = window.PADEL_CONFIG = Object.assign({}, DEFAULTS, window.PADEL_CONFIG || {});
+  var user = window.PADEL_CONFIG;                 // ce que config.js a défini (undefined s'il n'a pas été chargé)
+  var c = window.PADEL_CONFIG = Object.assign({}, DEFAULTS, user || {});
   // Préfixe des clés du navigateur (localStorage) : évite toute interférence avec un autre
   // site hébergé sur le même domaine (état admin, thème, onglet actif, rappel de sauvegarde...).
   window.LSK = function (k) { return (window.PADEL_CONFIG.storagePrefix || '') + k; };
-  var bad = [];
-  if (!c.firebase || !c.firebase.projectId || !c.firebase.apiKey || /A_REMPLIR/.test(JSON.stringify(c.firebase))) bad.push('la configuration Firebase (bloc "firebase")');
-  if (c.requireAdminPassword && (!c.adminPassword || c.adminPassword === 'CHANGE-MOI')) bad.push('un mot de passe admin ("adminPassword")');
+  var bad = [], miss = [];
+  var f = c.firebase || {};
+  ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'].forEach(function (k) {
+    if (!f[k] || /A_REMPLIR/.test(String(f[k]))) miss.push('firebase.' + k);
+  });
+  if (miss.length) bad.push('la configuration Firebase (bloc "firebase")');
+  if (c.requireAdminPassword && (!c.adminPassword || c.adminPassword === 'CHANGE-MOI')) { bad.push('un mot de passe admin ("adminPassword")'); miss.push('adminPassword'); }
   if (bad.length) {
     window.__PADEL_CONFIG_ERROR = bad.join(' et ');
+    var url = new URL('config.js', location.href).href;
     var box = document.createElement('div');
     box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#111;color:#eee;font:16px/1.5 sans-serif;padding:32px;overflow:auto';
-    box.innerHTML = '<h2 style="margin:0 0 12px">Configuration incompl\u00e8te</h2><p>Ouvre le fichier <b>config.js</b> et renseigne : ' + window.__PADEL_CONFIG_ERROR + '.</p><p style="color:#999">Le guide d\u2019installation du kit explique o\u00f9 trouver ces valeurs.</p>';
+    box.innerHTML = '<h2 style="margin:0 0 12px">Configuration incompl\u00e8te</h2>'
+      + '<p>Ouvre le fichier <b>config.js</b> et renseigne : ' + window.__PADEL_CONFIG_ERROR + '.</p>'
+      + '<pre id="cfg-diag" style="white-space:pre-wrap;background:#1c1c1c;border:1px solid #333;border-radius:8px;padding:12px;font:13px/1.5 monospace;color:#ccc">Diagnostic en cours\u2026</pre>'
+      + '<p style="color:#999">Le guide d\u2019installation du kit explique o\u00f9 trouver ces valeurs.</p>';
     document.body.appendChild(box);
+    var lines = [];
+    lines.push('Adresse attendue de config.js : ' + url);
+    lines.push(user ? 'config.js a \u00e9t\u00e9 charg\u00e9. Cl\u00e9s trouv\u00e9es : ' + Object.keys(user).join(', ') : 'config.js n\u2019a PAS \u00e9t\u00e9 pris en compte par la page (introuvable ou erreur dans le fichier).');
+    lines.push('Valeurs manquantes ou non remplies : ' + miss.join(', '));
+    var out = document.getElementById('cfg-diag');
+    out.textContent = lines.join('\n');
+    if (/^https?:/.test(location.protocol)) {
+      fetch(url + '?diag=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) { lines.push('Test direct du fichier : ERREUR HTTP ' + r.status + ' \u2192 le fichier n\u2019existe pas \u00e0 cette adresse. Il doit \u00eatre dans le m\u00eame dossier que cette page (attention aux majuscules).'); return; }
+        return r.text().then(function (t) {
+          lines.push('Test direct du fichier : trouv\u00e9 (' + t.length + ' caract\u00e8res).');
+          try { new Function(t); lines.push('Syntaxe du fichier : correcte.'); if (!user) lines.push('\u2192 Le fichier est bon sur le serveur mais pas utilis\u00e9 par la page : vide le cache du navigateur ou ajoute ?v=2 \u00e0 l\u2019adresse de la page.'); }
+          catch (e) { lines.push('Syntaxe du fichier : ERREUR \u2192 ' + e.message + ' (v\u00e9rifie les guillemets, les virgules et les accolades).'); }
+        });
+      }).catch(function (e) { lines.push('Test direct du fichier impossible : ' + e.message); })
+        .then(function () { out.textContent = lines.join('\n'); });
+    }
   }
 })();
 </script>
@@ -248,7 +278,7 @@ const docRef = doc(db, CFG.collection, CFG.docId);
     document.querySelectorAll('a[href="padel-bots.html"]').forEach(function (a) { a.remove(); });
   }
 })();
-const APP_VERSION = 'v1.0';
+const APP_VERSION = 'v1.1';
 const APP_VERSION_DATE = '2026-12-24';
 document.getElementById('app-version').textContent = APP_VERSION + ' — ' + APP_VERSION_DATE;
 
