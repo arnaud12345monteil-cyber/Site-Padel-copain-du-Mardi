@@ -13,7 +13,7 @@ window.PADEL_CONFIG = {
   // ── Accès administrateur ─────────────────────────────────────────────
   // Choisis-en un à toi. Attention : ce fichier est lisible par quiconque ouvre
   // le site, ce mot de passe empêche les fausses manipulations, pas les curieux.
-  adminPassword: "0380",}
+  adminPassword: "0380",
 
   // ── Base Firebase (voir le guide, étape 1) ──────────────────────────
   const firebaseConfig = {
@@ -23,4 +23,5 @@ window.PADEL_CONFIG = {
   storageBucket: "padel-map-2e0e7.firebasestorage.app",
   messagingSenderId: "488458750157",
   appId: "1:488458750157:web:9306c80ef3027fdd210184"
+}
 };
