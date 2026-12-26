@@ -228,6 +228,8 @@ select{min-width:0;max-width:100%}
 .nearctl .np[hidden]{display:none}
 .nearctl .np label{display:grid;gap:3px;font-weight:600}
 .nearctl .np input[type=range]{width:100%}
+.nearctl .np input[type=date]{font:12px var(--f-body);padding:3px;width:100%;box-sizing:border-box}
+.tripsctl .tpre button{padding:4px 2px}
 .nearctl .np select{font:12px var(--f-body);padding:3px}
 .nearctl .np .nmsg{color:#4a5566;line-height:1.35}
 .nearctl .np label.nchk{display:flex!important;gap:7px;align-items:center;justify-content:flex-start;font-weight:600;margin:0}
@@ -973,6 +975,9 @@ body.app .car-card b{font:700 1.25rem var(--f-display)}
 "use strict";
 // ---------- Historique des versions (la plus récente en premier) ----------
 const CHANGELOG=[
+  {v:"2.52", d:"27/12/2026", c:[
+    "Carte : bouton « Mes trajets sur la carte » avec période (7 j, 30 j, 3 mois, tout, ou « depuis le … jusqu'au … ») ; dates gardées d'une visite à l'autre",
+    "Sauvegarde JSON : les trajets officiels contiennent aussi l'arrivée reconstituée et sa source"]},
   {v:"2.51", d:"26/12/2026", c:[
     "Trajets MyPeugeot : l'arrivée est reconstituée avec le départ du trajet suivant (Stellantis ne donne de fiable que le départ), ou avec la position actuelle pour le dernier ; si les compteurs montrent un trajet manquant entre deux, l'arrivée reste « inconnue » plutôt que fausse",
     "Lien « itinéraire Maps » (départ → arrivée) sur chaque trajet reconstitué",
@@ -1910,6 +1915,43 @@ function initMap(){
       q(".nlab").addEventListener("change",()=>{ nearSave(); nearDraw(); });
       this._d=d; return d; } });
   nearCtl=new NearCtl({position:"topright"}).addTo(map);
+  // Trajets enregistrés sur la carte, filtrés par dates
+  const TripsCtl=L.Control.extend({ onAdd(){ const d=L.DomUtil.create("div","leaflet-bar nearctl tripsctl");
+      d.innerHTML=`<button type="button" class="nbtn" title="Afficher les trajets enregistrés sur la carte">🚗 Mes trajets sur la carte</button>
+        <div class="np" hidden>
+          <div class="nrow tpre"><button type="button" data-j="7">7 j</button><button type="button" data-j="30">30 j</button><button type="button" data-j="90">3 mois</button><button type="button" data-j="0">Tout</button></div>
+          <label><span>Depuis le</span><input type="date" class="tfrom"></label>
+          <label><span>Jusqu'au (vide = aujourd'hui)</span><input type="date" class="tto"></label>
+          <span class="nmsg tmsg">Choisis une période, puis « Afficher ».</span>
+          <div class="nrow"><button type="button" class="tgo">Afficher</button><button type="button" class="tclose">Fermer</button></div>
+        </div>`;
+      L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
+      const q=c=>d.querySelector(c), np=q(".np"), ymd=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`;
+      try{ const sv=JSON.parse(localStorage.getItem("trajetve-tmap")||"{}"); if(sv.f) q(".tfrom").value=sv.f; if(sv.t) q(".tto").value=sv.t; }catch(e){}
+      if(!q(".tfrom").value){ const x=new Date(); x.setDate(x.getDate()-30); q(".tfrom").value=ymd(x); }
+      q(".nbtn").addEventListener("click",()=>{ np.hidden=!np.hidden; q(".nbtn").classList.toggle("on",!np.hidden); });
+      q(".tclose").addEventListener("click",()=>{ np.hidden=true; q(".nbtn").classList.remove("on"); });
+      q(".tpre").addEventListener("click",e=>{ const b=e.target.closest("[data-j]"); if(!b) return; const j=+b.dataset.j;
+        if(j){ const x=new Date(); x.setDate(x.getDate()-j+1); q(".tfrom").value=ymd(x); } else q(".tfrom").value="";
+        q(".tto").value=""; go(); });
+      q(".tgo").addEventListener("click",()=>go());
+      const go=async()=>{
+        const m=q(".tmsg"), f=q(".tfrom").value, t=q(".tto").value;
+        try{ localStorage.setItem("trajetve-tmap",JSON.stringify({f,t})); }catch(e){}
+        if(!fb || !fb.auth.currentUser){ m.textContent="Connecte-toi pour afficher tes trajets."; return; }
+        if(f && t && t<f){ m.textContent="La date de fin est avant la date de début."; return; }
+        m.textContent="Chargement des trajets…";
+        try{
+          const A=await allTripsFixed(), T=A.filter(x=>{ const j=x.jour||isoDay(carDate(x.t)); return (!f || j>=f) && (!t || j<=t); });
+          const lab=!f&&!t?"Tous les trajets":`${f?fmtDT(new Date(f+"T12:00")).slice(0,5):"début"} → ${t?fmtDT(new Date(t+"T12:00")).slice(0,5):"aujourd'hui"}`;
+          if(!T.length){ m.textContent="Aucun trajet enregistré sur cette période."; return; }
+          const r=tripsOnMap(T,lab), km=T.reduce((a,x)=>a+(x.distance||0),0);
+          m.textContent=`${T.length} trajet${T.length>1?"s":""} · ${n1(km)} km. ${r.ok} tracé${r.ok>1?"s":""} sur la carte${r.only?`, ${r.only} sans arrivée connue (point de départ seul)`:""}${T.length-r.ok-r.only>0?`, ${T.length-r.ok-r.only} sans position (trajets reconstitués par psacc)`:""}.`;
+          if(map.getContainer().clientWidth<=600){ np.hidden=true; q(".nbtn").classList.remove("on"); }   // téléphone : on libère la carte
+        }catch(e){ m.textContent=`Lecture impossible (${e.code||e.message}).`; }
+      };
+      return d; } });
+  new TripsCtl({position:"topright"}).addTo(map);
   map.on("click",e=>{ if(near.picking) nearSet(e.latlng); });
   map.on("contextmenu",e=>{ nearOpen(); nearSet(e.latlng); });
   // bouton « Choisir » dans les bulles des bornes alternatives
@@ -3018,7 +3060,7 @@ function tripsOnMap(T,label){
   tripsCtl=new C({position:"bottomleft"}).addTo(map);
   const B=[...P.values()].map(e=>[e.lat,e.lon]);
   if(B.length) map.fitBounds(L.latLngBounds(B),{padding:[30,30],maxZoom:14});
-  $("map").scrollIntoView({behavior:"smooth",block:"center"});
+  if(!map.getContainer().contains(document.activeElement)) $("map").scrollIntoView({behavior:"smooth",block:"center"});
   return {ok:ok.length, only:only.length};
 }
 const tripsMapNote=T=>{ const n=T.filter(t=>t.depart).length; return n?`<button type="button" class="swap" data-tmap="1">voir ${n>1?"ces "+n+" trajets":"ce trajet"} sur la carte</button> <span class="note">(lignes à vol d'oiseau départ → arrivée ; points orange : lieux de départ et d'arrivée, plus gros = plus fréquents)</span>`:""; };
@@ -3612,6 +3654,9 @@ async function collectAll(onStep){
     if(top.exists){ const d={...top.data()}; if(typeof d.full==="string"){ try{ d.full=JSON.parse(d.full); }catch(e){} } out.voiture={dernierEtat:d}; } else out.voiture={};
     const [jours,trajets,recharges,sante,bruts,journal]=await Promise.all(["jours","trajets","recharges","sante","bruts","journal"].map(n=>all(car.collection(n))));
     Object.assign(out.voiture,{jours,trajets,recharges,sante,bruts,journal});
+    // arrivées reconstituées (départ du trajet suivant) ajoutées aux trajets officiels, pour que la sauvegarde soit lisible seule
+    try{ const L=Object.entries(trajets).map(([id,x])=>({...x,_id:id})); fixTripEnds(L);
+      L.forEach(x=>{ if(x.src==="officiel"){ trajets[x._id].arriveeReconstituee=x.arrivee||null; trajets[x._id].arriveeSource=x.arrSrc||null; } }); }catch(e){}
     // données complètes de la voiture et textes JSON rendus lisibles dans le fichier
     Object.values(out.voiture.bruts||{}).forEach(b=>{ if(typeof b.json==="string"){ try{ b.donnees=JSON.parse(b.json); delete b.json; }catch(e){} } });
     const de=out.voiture.dernierEtat; if(de) ["pcTasks","actif"].forEach(k=>{ if(typeof de[k]==="string"){ try{ de[k]=JSON.parse(de[k]); }catch(e){} } });
