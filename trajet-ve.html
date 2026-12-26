@@ -973,6 +973,10 @@ body.app .car-card b{font:700 1.25rem var(--f-display)}
 "use strict";
 // ---------- Historique des versions (la plus récente en premier) ----------
 const CHANGELOG=[
+  {v:"2.50", d:"26/12/2026", c:[
+    "Ma voiture : « Derniers trajets » se met à jour dès la connexion et dès qu'un trajet arrive dans Firebase (avant, il pouvait rester sur la dernière lecture de la voiture)",
+    "Bouton « Afficher tous les trajets enregistrés » : tout l'historique, officiel MyPeugeot compris, avec total de km",
+    "Même tableau partout (batterie départ → arrivée, dénivelé, liens) ; quand Stellantis donne le même point au départ et à l'arrivée, le lien l'indique au lieu d'afficher un faux itinéraire"]},
   {v:"2.49", d:"26/12/2026", c:[
     "Historique officiel des trajets MyPeugeot : recopié dans Firebase par le PC (trajetve_voiture.py 2.40 + lanceur trajetve_psacc.py), y compris les trajets faits quand psacc ne tournait pas. Stellantis ne garde qu'environ deux mois, la copie reste",
     "Les trajets officiels remplacent le même trajet reconstitué par psacc (plus de doublons) ; badge « MyPeugeot », batterie départ → arrivée et lien départ → arrivée dans les tableaux",
@@ -2900,12 +2904,13 @@ function carRender(r){
   let xh=""; try{ xh=extraHtml(r); }catch(e){ console.error(e); xh=`<p class="note">Affichage impossible (${esc(e.message)}).</p>`; }
   html+=csec("autres","Autres données de la voiture",xh);
   html+=csec("ctemp","Consommation selon la température",`<div id="cTemp">${cTempHtml||'<p class="note">Calcul à partir de tes trajets enregistrés…</p>'}</div>`);
-  html+=csec("trajets","Derniers trajets",(trips.length?`<div class="car-tbl"><table><thead><tr><th>Départ</th><th>Distance</th><th>Durée</th><th>Vitesse moy.</th><th>Énergie</th><th>Conso</th><th>Dénivelé</th></tr></thead><tbody>${trips.slice(0,30).map(t=>`<tr><td>${fmtDT(carDate(t.start_at))}</td><td>${t.distance!=null?n1(t.distance)+" km":"—"}</td><td>${t.duration!=null?fmtH(t.duration):"—"}</td><td>${t.speed_average!=null?Math.round(t.speed_average)+" km/h":"—"}</td><td>${t.consumption!=null?n1(t.consumption)+" kWh":"—"}</td><td>${t.consumption_km!=null?n1(t.consumption_km)+" kWh/100":"—"}</td><td>${t.altitude_diff!=null?Math.round(t.altitude_diff)+" m":"—"}</td></tr>`).join("")}</tbody></table></div>`
+  html+=csec("trajets","Derniers trajets",(trips.length?tripRows(trips.slice(0,30).map(t=>({...t,t:t.t||t.start_at})))+`<p class="note"><button type="button" class="swap" id="tripsAll">${r._merged?"Afficher tous les trajets enregistrés":"Afficher tous les trajets"}</button></p><div id="tripsAllBox"></div>`
     +(()=>{ const T=trips.filter(t=>t.distance>0 && t.consumption!=null); if(!T.length) return ""; const d=T.reduce((a,t)=>a+t.distance,0), e=T.reduce((a,t)=>a+t.consumption,0); return `<p class="note">Consommation réelle moyenne sur ${T.length} trajets : <b>${n1(e/d*100)} kWh/100 km</b> (${n1(d)} km). Compare-la à tes valeurs à 90 et 130 km/h dans Voiture.</p>`; })():noHist));
   const ch=(r.chargings||[]).slice().sort((a,b)=>(+carDate(b.start_at)||0)-(+carDate(a.start_at)||0));
   html+=csec("recharges","Dernières recharges",(ch.length?`<div class="car-tbl"><table><thead><tr><th>Début</th><th>Durée</th><th>Batterie</th><th>Énergie</th><th>Coût</th></tr></thead><tbody>${ch.slice(0,30).map(c=>`<tr><td>${fmtDT(carDate(c.start_at))}</td><td>${c.duration_min!=null?fmtH(c.duration_min*60):"—"}</td><td>${c.start_level!=null?c.start_level+" → "+(c.end_level??"…")+" %":"—"}</td><td>${c.kw!=null?n1(c.kw)+" kWh":"—"}</td><td>${c.price!=null?fmtEur(+c.price):"—"}</td></tr>`).join("")}</tbody></table></div>`:noHist));
   $("carBody").innerHTML=html;
-  if(!r._merged) carMergeHist(r);
+  if(!r._merged){ lastCarBase=r; carMergeHist(r); }
+  $("tripsAll")?.addEventListener("click",tripsAllLoad);
   if(!cTempHtml) loadConsoTemp();
   $("carOnMap")?.addEventListener("click",()=>{ if(!map) return; setCarMarker(r); map.setView([r.lat,r.lon],14); carMarker?.openTooltip(); $("map").scrollIntoView({behavior:"smooth",block:"center"}); });
 }
@@ -2936,7 +2941,15 @@ function dedupeTrips(L){
   const off=L.filter(x=>x.src==="officiel").map(tripIv).filter(Boolean);
   return L.filter(x=>!x.remplace && (x.src==="officiel" || !off.some(o=>{ const i=tripIv(x); return i && Math.max(i[0],o[0])<Math.min(i[1],o[1])+300000; })));
 }
-const tripRows=T=>`<div class="car-tbl"><table><thead><tr><th>Départ</th><th>Distance</th><th>Durée</th><th>Batterie</th><th>Vitesse moy.</th><th>Énergie</th><th>Conso</th><th>Trajet</th></tr></thead><tbody>${T.map(t=>`<tr><td>${fmtDT(carDate(t.t))}${t.src==="officiel"?' <span class="offb" title="Historique officiel MyPeugeot (Stellantis)">MyPeugeot</span>':""}</td><td>${t.distance!=null?n1(t.distance)+" km":"—"}</td><td>${t.duration!=null?fmtH(t.duration):"—"}</td><td>${t.socDebut!=null?Math.round(t.socDebut)+" → "+Math.round(t.socFin??t.socDebut)+" %":"—"}</td><td>${t.speed_average!=null?Math.round(t.speed_average)+" km/h":"—"}</td><td>${t.consumption!=null?n1(t.consumption)+" kWh":"—"}</td><td>${t.consumption_km!=null?n1(t.consumption_km)+" kWh/100":"—"}</td><td>${t.depart&&t.arrivee?`<a href="https://www.google.com/maps/dir/?api=1&origin=${t.depart.lat},${t.depart.lon}&destination=${t.arrivee.lat},${t.arrivee.lon}" target="_blank" rel="noopener">départ → arrivée</a>`:"—"}</td></tr>`).join("")}</tbody></table></div>`;
+// Stellantis renvoie parfois le même point pour le départ et l'arrivée : on ne fait pas croire à un itinéraire
+const tripLink=t=>{
+  if(!t.depart) return "—";
+  const g=p=>`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
+  if(!t.arrivee || hav(t.depart.lat,t.depart.lon,t.arrivee.lat,t.arrivee.lon)<0.15)
+    return `<a href="${g(t.depart)}" target="_blank" rel="noopener" title="Stellantis donne le même point pour le départ et l'arrivée">un seul point</a>`;
+  return `<a href="${g(t.depart)}" target="_blank" rel="noopener">départ</a> → <a href="${g(t.arrivee)}" target="_blank" rel="noopener">arrivée</a>`;
+};
+const tripRows=T=>`<div class="car-tbl"><table><thead><tr><th>Départ</th><th>Distance</th><th>Durée</th><th>Batterie</th><th>Vitesse moy.</th><th>Énergie</th><th>Conso</th><th>Dénivelé</th><th>Trajet</th></tr></thead><tbody>${T.map(t=>`<tr><td>${fmtDT(carDate(t.t))}${t.src==="officiel"?' <span class="offb" title="Historique officiel MyPeugeot (Stellantis)">MyPeugeot</span>':""}</td><td>${t.distance!=null?n1(t.distance)+" km":"—"}</td><td>${t.duration!=null?fmtH(t.duration):"—"}</td><td>${t.socDebut!=null?Math.round(t.socDebut)+" → "+Math.round(t.socFin??t.socDebut)+" %":"—"}</td><td>${t.speed_average!=null?Math.round(t.speed_average)+" km/h":"—"}</td><td>${t.consumption!=null?n1(t.consumption)+" kWh":"—"}</td><td>${t.consumption_km!=null?n1(t.consumption_km)+" kWh/100":"—"}</td><td>${t.altitude_diff!=null?Math.round(t.altitude_diff)+" m":"—"}</td><td>${tripLink(t)}</td></tr>`).join("")}</tbody></table></div>`;
 const chargeRows=C=>`<div class="car-tbl"><table><thead><tr><th>Début</th><th>Durée</th><th>Batterie</th><th>Énergie</th><th>Coût</th></tr></thead><tbody>${C.map(c=>`<tr><td>${fmtDT(carDate(c.t))}</td><td>${c.duration_min!=null?fmtH(c.duration_min*60):"en cours"}</td><td>${c.start_level!=null?c.start_level+" → "+(c.end_level??"…")+" %":"—"}</td><td>${c.kw!=null?n1(c.kw)+" kWh":"—"}</td><td>${c.price!=null?fmtEur(+c.price):"—"}</td></tr>`).join("")}</tbody></table></div>`;
 // Jour vide : explique pourquoi (PC arrêté, psa_car_controller arrêté, ou voiture garée qui n'envoie rien)
 async function histWhyEmpty(day){
@@ -3697,6 +3710,30 @@ $("pcNoSleep").addEventListener("change",async()=>{
 
 // « Maintenant » : la liste des trajets et recharges vient de la dernière lecture complète ; l'historique Firebase
 // peut être plus récent (synchronisé toutes les 10 min par le PC). On fusionne les deux, sans doublon.
+var lastCarBase=null, tripWatchUid=null, tripWatchUnsub=null;
+// tous les trajets enregistrés (Firebase + ceux que psacc a encore en mémoire), du plus récent au plus ancien
+async function tripsAllLoad(){
+  const box=$("tripsAllBox"), b=$("tripsAll"); if(!box) return;
+  if(!fb || !fb.auth.currentUser){ box.innerHTML='<p class="note status err">Connecte-toi pour voir tout l\'historique.</p>'; return; }
+  b.disabled=true; box.innerHTML='<p class="note">Chargement…</p>';
+  try{
+    const sn=await carColl("trajets").orderBy("t","desc").get();
+    const L=dedupeTrips([...sn.docs.map(d=>d.data()), ...((lastCarBase?.trips)||[]).map(t=>({...t,t:t.start_at}))]);
+    const seen=new Set(), T=L.filter(t=>{ const k=Math.round(+carDate(t.t)/120000); if(seen.has(k)) return false; seen.add(k); return true; })
+      .sort((a,b)=>(+carDate(b.t)||0)-(+carDate(a.t)||0));
+    const km=T.reduce((a,t)=>a+(t.distance||0),0), off=T.filter(t=>t.src==="officiel").length;
+    box.innerHTML=`<p class="note">${T.length} trajets · ${n1(km)} km${off?` · dont ${off} de l'historique officiel MyPeugeot`:""}${T.length?` · du ${fmtDT(carDate(T[T.length-1].t)).slice(0,5)} au ${fmtDT(carDate(T[0].t)).slice(0,5)}`:""}</p>`+tripRows(T);
+    b.textContent="Masquer"; b.disabled=false;
+    b.onclick=e=>{ e.stopImmediatePropagation(); box.innerHTML=""; b.textContent="Afficher tous les trajets enregistrés"; b.onclick=null; };
+  }catch(e){ box.innerHTML=`<p class="note status err">Lecture impossible (${esc(e.code||e.message)}).</p>`; b.disabled=false; }
+}
+// connexion faite après l'affichage, ou nouveau trajet arrivé dans Firebase : on refusionne
+function tripWatch(){
+  const uid=fb?.auth?.currentUser?.uid||null; if(uid===tripWatchUid) return;
+  tripWatchUid=uid; tripWatchUnsub?.(); tripWatchUnsub=null; if(!uid) return;
+  try{ tripWatchUnsub=carColl("trajets").orderBy("t","desc").limit(1).onSnapshot(()=>{ if(lastCarBase) carMergeHist(lastCarBase); },()=>{}); }catch(e){}
+}
+setInterval(tripWatch,3000);
 async function carMergeHist(r){
   if(!fb || !fb.auth.currentUser) return;
   try{
@@ -3706,7 +3743,7 @@ async function carMergeHist(r){
     const trips=dedupeTrips(merge(r.trips,tr.docs,x=>({...x,start_at:x.t})));
     const chargings=merge(r.chargings,ch.docs,x=>({...x,start_at:x.t,stop_at:x.fin}));
     carRender({...r,trips,chargings,_merged:true});
-  }catch(e){ console.error(e); }
+  }catch(e){ console.error(e); const n=document.querySelector('#carBody [data-k="trajets"] .csec-b')||$("carBody"); n?.insertAdjacentHTML('afterbegin',`<p class="note status err">Historique enregistré illisible (${esc(e.code||e.message)}) : seuls les trajets en mémoire de psacc sont affichés.</p>`); }
 }
 setTimeout(()=>{ if(!lastRun) locateMe(false); },1200);
 
