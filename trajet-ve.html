@@ -973,6 +973,10 @@ body.app .car-card b{font:700 1.25rem var(--f-display)}
 "use strict";
 // ---------- Historique des versions (la plus récente en premier) ----------
 const CHANGELOG=[
+  {v:"2.51", d:"26/12/2026", c:[
+    "Trajets MyPeugeot : l'arrivée est reconstituée avec le départ du trajet suivant (Stellantis ne donne de fiable que le départ), ou avec la position actuelle pour le dernier ; si les compteurs montrent un trajet manquant entre deux, l'arrivée reste « inconnue » plutôt que fausse",
+    "Lien « itinéraire Maps » (départ → arrivée) sur chaque trajet reconstitué",
+    "Trajets sur la carte : bouton dans « Tous les trajets », dans un jour de l'Historique et dans le récapitulatif par jours ; lignes départ → arrivée et lieux fréquents (points plus gros), bulle avec le détail et le lien Maps"]},
   {v:"2.50", d:"26/12/2026", c:[
     "Ma voiture : « Derniers trajets » se met à jour dès la connexion et dès qu'un trajet arrive dans Firebase (avant, il pouvait rester sur la dernière lecture de la voiture)",
     "Bouton « Afficher tous les trajets enregistrés » : tout l'historique, officiel MyPeugeot compris, avec total de km",
@@ -2941,14 +2945,83 @@ function dedupeTrips(L){
   const off=L.filter(x=>x.src==="officiel").map(tripIv).filter(Boolean);
   return L.filter(x=>!x.remplace && (x.src==="officiel" || !off.some(o=>{ const i=tripIv(x); return i && Math.max(i[0],o[0])<Math.min(i[1],o[1])+300000; })));
 }
-// Stellantis renvoie parfois le même point pour le départ et l'arrivée : on ne fait pas croire à un itinéraire
+// Départ et arrivée. Stellantis ne donne de façon fiable que le point de DÉPART (le point d'arrivée qu'il renvoie
+// est souvent le même) : l'arrivée d'un trajet est donc reconstituée avec le départ du trajet suivant,
+// si les compteurs se suivent (sinon un trajet manque entre les deux), ou avec la position actuelle pour le dernier.
+const gmPt=p=>`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
+const gmDir=(a,b)=>`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lon}&destination=${b.lat},${b.lon}&travelmode=driving`;
+const samePt=(a,b)=>a&&b&&hav(a.lat,a.lon,b.lat,b.lon)<0.15;
+function fixTripEnds(list){
+  const O=list.filter(t=>t.src==="officiel" && t.depart).sort((a,b)=>(+carDate(a.t))-(+carDate(b.t)));
+  O.forEach((t,i)=>{
+    if(t.arrivee && !samePt(t.depart,t.arrivee)){ t.arrSrc="api"; return; }
+    const n=O[i+1];
+    if(n){
+      const end=(t.kmDebut??NaN)+(t.distance??0), gap=(n.kmDebut??NaN)-end;
+      if(!isFinite(gap) || Math.abs(gap)<=1.5){ t.arrivee=n.depart; t.arrSrc="suivant"; }
+      else { t.arrivee=null; t.arrSrc="manque"; t.trou=Math.round(gap); }
+    } else {
+      const c=lastCarBase;
+      if(c && c.lat!=null && (+carDate(c.posAt||c.carAt)||0) >= (+carDate(t.fin||t.t)||0)){ t.arrivee={lat:c.lat,lon:c.lon}; t.arrSrc="voiture"; }
+      else { t.arrivee=null; t.arrSrc="inconnu"; }
+    }
+  });
+  return list;
+}
+// tous les trajets enregistrés, arrivées reconstituées (gardé 2 min)
+let allTripsCache=null;
+async function allTripsFixed(force){
+  if(!force && allTripsCache && Date.now()-allTripsCache.at<120000) return allTripsCache.list;
+  const sn=await carColl("trajets").orderBy("t","desc").get();
+  const L=dedupeTrips([...sn.docs.map(d=>d.data()), ...((lastCarBase?.trips)||[]).map(t=>({...t,t:t.start_at}))]);
+  const seen=new Set(), T=L.filter(t=>{ const k=Math.round(+carDate(t.t)/120000); if(seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a,b)=>(+carDate(b.t)||0)-(+carDate(a.t)||0));
+  fixTripEnds(T); allTripsCache={at:Date.now(),list:T}; return T;
+}
+// applique les arrivées reconstituées à une liste partielle (un jour, une période)
+async function withFixedEnds(T){
+  if(!T.some(t=>t.src==="officiel")) return T;
+  try{ const A=await allTripsFixed(), m=new Map(A.map(x=>[x.t,x])); return T.map(t=>m.has(t.t)?{...t,...m.get(t.t)}:t); }catch(e){ return T; }
+}
 const tripLink=t=>{
   if(!t.depart) return "—";
-  const g=p=>`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
-  if(!t.arrivee || hav(t.depart.lat,t.depart.lon,t.arrivee.lat,t.arrivee.lon)<0.15)
-    return `<a href="${g(t.depart)}" target="_blank" rel="noopener" title="Stellantis donne le même point pour le départ et l'arrivée">un seul point</a>`;
-  return `<a href="${g(t.depart)}" target="_blank" rel="noopener">départ</a> → <a href="${g(t.arrivee)}" target="_blank" rel="noopener">arrivée</a>`;
+  const a=t.depart, b=t.arrivee;
+  if(!b || samePt(a,b)){
+    const why=t.arrSrc==="manque"?`arrivée inconnue : ${t.trou>0?t.trou+" km":"un trajet"} non enregistré${t.trou>1?"s":""} avant le suivant`:"arrivée inconnue";
+    return `<a href="${gmPt(a)}" target="_blank" rel="noopener">départ</a> <span class="note" title="${why}">· arrivée ?</span>`;
+  }
+  const how={suivant:"arrivée reconstituée avec le départ du trajet suivant",voiture:"arrivée = position actuelle de la voiture",api:"départ et arrivée donnés par Stellantis"}[t.arrSrc]||"";
+  return `<a href="${gmPt(a)}" target="_blank" rel="noopener">départ</a> → <a href="${gmPt(b)}" target="_blank" rel="noopener">arrivée</a> · <a href="${gmDir(a,b)}" target="_blank" rel="noopener" title="${how}. Google Maps recalcule l'itinéraire : ce n'est pas forcément la route prise.">itinéraire Maps</a>`;
 };
+
+// ---------- Tous les trajets sur la carte (répartition) ----------
+let tripsLayer=null, tripsCtl=null;
+function tripsOnMap(T,label){
+  if(!map) return;
+  if(!tripsLayer) tripsLayer=L.layerGroup().addTo(map);
+  tripsLayer.clearLayers();
+  const ok=T.filter(t=>t.depart && t.arrivee && !samePt(t.depart,t.arrivee)), only=T.filter(t=>t.depart && !(t.arrivee && !samePt(t.depart,t.arrivee)));
+  const P=new Map(), add=(p,k)=>{ const key=p.lat.toFixed(3)+","+p.lon.toFixed(3); const e=P.get(key)||{lat:p.lat,lon:p.lon,dep:0,arr:0}; e[k]++; P.set(key,e); };
+  ok.forEach(t=>{
+    add(t.depart,"dep"); add(t.arrivee,"arr");
+    const pop=`<b>${fmtDT(carDate(t.t))}</b><br>${t.distance!=null?n1(t.distance)+" km":""}${t.duration!=null?" · "+fmtH(t.duration):""}${t.consumption_km!=null?" · "+n1(t.consumption_km)+" kWh/100":""}${t.socDebut!=null?`<br>batterie ${Math.round(t.socDebut)} → ${Math.round(t.socFin??t.socDebut)} %`:""}<br><a href="${gmDir(t.depart,t.arrivee)}" target="_blank" rel="noopener">itinéraire dans Google Maps</a>`;
+    L.polyline([[t.depart.lat,t.depart.lon],[t.arrivee.lat,t.arrivee.lon]],{color:"#1f4fd8",weight:2.5,opacity:.38}).bindPopup(pop).addTo(tripsLayer);
+  });
+  only.forEach(t=>add(t.depart,"dep"));
+  let mx=1; P.forEach(e=>{ mx=Math.max(mx,e.dep+e.arr); });
+  P.forEach(e=>{ const n=e.dep+e.arr;
+    L.circleMarker([e.lat,e.lon],{radius:4+10*Math.sqrt(n/mx),color:"#fff",weight:1.5,fillColor:"#e8590c",fillOpacity:.85})
+      .bindTooltip(`${e.dep} départ${e.dep>1?"s":""} · ${e.arr} arrivée${e.arr>1?"s":""}`).addTo(tripsLayer); });
+  if(tripsCtl) tripsCtl.remove();
+  const C=L.Control.extend({onAdd(){ const d=L.DomUtil.create("div","leaflet-bar nearctl"); d.innerHTML=`<button type="button" class="nbtn on" title="Masquer les trajets">✕ ${esc(label)} : ${ok.length} trajet${ok.length>1?"s":""}</button>`;
+    L.DomEvent.disableClickPropagation(d); d.querySelector("button").onclick=()=>{ tripsLayer.clearLayers(); tripsCtl.remove(); tripsCtl=null; }; return d; }});
+  tripsCtl=new C({position:"bottomleft"}).addTo(map);
+  const B=[...P.values()].map(e=>[e.lat,e.lon]);
+  if(B.length) map.fitBounds(L.latLngBounds(B),{padding:[30,30],maxZoom:14});
+  $("map").scrollIntoView({behavior:"smooth",block:"center"});
+  return {ok:ok.length, only:only.length};
+}
+const tripsMapNote=T=>{ const n=T.filter(t=>t.depart).length; return n?`<button type="button" class="swap" data-tmap="1">voir ${n>1?"ces "+n+" trajets":"ce trajet"} sur la carte</button> <span class="note">(lignes à vol d'oiseau départ → arrivée ; points orange : lieux de départ et d'arrivée, plus gros = plus fréquents)</span>`:""; };
 const tripRows=T=>`<div class="car-tbl"><table><thead><tr><th>Départ</th><th>Distance</th><th>Durée</th><th>Batterie</th><th>Vitesse moy.</th><th>Énergie</th><th>Conso</th><th>Dénivelé</th><th>Trajet</th></tr></thead><tbody>${T.map(t=>`<tr><td>${fmtDT(carDate(t.t))}${t.src==="officiel"?' <span class="offb" title="Historique officiel MyPeugeot (Stellantis)">MyPeugeot</span>':""}</td><td>${t.distance!=null?n1(t.distance)+" km":"—"}</td><td>${t.duration!=null?fmtH(t.duration):"—"}</td><td>${t.socDebut!=null?Math.round(t.socDebut)+" → "+Math.round(t.socFin??t.socDebut)+" %":"—"}</td><td>${t.speed_average!=null?Math.round(t.speed_average)+" km/h":"—"}</td><td>${t.consumption!=null?n1(t.consumption)+" kWh":"—"}</td><td>${t.consumption_km!=null?n1(t.consumption_km)+" kWh/100":"—"}</td><td>${t.altitude_diff!=null?Math.round(t.altitude_diff)+" m":"—"}</td><td>${tripLink(t)}</td></tr>`).join("")}</tbody></table></div>`;
 const chargeRows=C=>`<div class="car-tbl"><table><thead><tr><th>Début</th><th>Durée</th><th>Batterie</th><th>Énergie</th><th>Coût</th></tr></thead><tbody>${C.map(c=>`<tr><td>${fmtDT(carDate(c.t))}</td><td>${c.duration_min!=null?fmtH(c.duration_min*60):"en cours"}</td><td>${c.start_level!=null?c.start_level+" → "+(c.end_level??"…")+" %":"—"}</td><td>${c.kw!=null?n1(c.kw)+" kWh":"—"}</td><td>${c.price!=null?fmtEur(+c.price):"—"}</td></tr>`).join("")}</tbody></table></div>`;
 // Jour vide : explique pourquoi (PC arrêté, psa_car_controller arrêté, ou voiture garée qui n'envoie rien)
@@ -2974,8 +3047,8 @@ async function loadHistDay(){
     const BR=br.docs.map(x=>x.data()).sort((a,b)=>a.ts-b.ts);
     const D=dd.exists?dd.data():{}, pts=(D.points||[]).slice().sort((a,b)=>a.t<b.t?-1:1);
     const etMap=new Map(); (D.etats||[]).forEach(x=>etMap.set(x.t,{...(etMap.get(x.t)||{}),...x})); const et=[...etMap.values()].sort((a,b)=>a.t<b.t?-1:1);
-    const T=dedupeTrips(tr.docs.map(x=>x.data())).sort((a,b)=>a.t<b.t?-1:1), C=ch.docs.map(x=>x.data()).sort((a,b)=>a.t<b.t?-1:1);
-    histDayData={day,pts,et};
+    const T=(await withFixedEnds(dedupeTrips(tr.docs.map(x=>x.data())))).sort((a,b)=>a.t<b.t?-1:1), C=ch.docs.map(x=>x.data()).sort((a,b)=>a.t<b.t?-1:1);
+    histDayData={day,pts,et,T};
     msg.textContent="";
     if(!pts.length && !et.length && !T.length && !C.length && !BR.length){ box.innerHTML=`<p class="empty">Aucune donnée enregistrée le ${new Date(day+"T12:00").toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})}.</p>${await histWhyEmpty(day)}`; return; }
     const kms=pts.map(x=>x.km).filter(v=>v!=null), socs=[...pts,...et].map(x=>x.soc).filter(v=>v!=null), temps=[...pts,...et].map(x=>x.temp).filter(v=>v!=null);
@@ -2996,12 +3069,13 @@ async function loadHistDay(){
       const chT={Disconnected:"débranchée",InProgress:"en charge",Finished:"terminée",Stopped:"arrêtée",Failure:"erreur"};
       h+=csec("hetats",`États de la voiture (${et.length})`,`<div class="car-tbl"><table><thead><tr><th>Heure</th><th>Batterie</th><th>Autonomie</th><th>Recharge</th><th>Santé</th><th>12 V</th><th>Temp.</th><th>Compteur</th><th>Contact</th><th>Clim</th><th>Portes</th><th>Alertes</th><th>Entretien</th><th>Position</th></tr></thead><tbody>${et.slice().reverse().map(e=>`<tr><td>${fmtClock(carDate(e.t))}</td><td>${e.soc!=null?Math.round(e.soc)+" %":"—"}</td><td>${e.range!=null?Math.round(e.range)+" km":"—"}</td><td>${chT[e.charge||e.chargeStatus]||e.charge||e.chargeStatus||"—"}${e.chargeRate&&(e.charge||e.chargeStatus)==="InProgress"?" · +"+e.chargeRate+" km/h":""}${e.chargeMode&&e.chargeMode!=="No"?" ("+e.chargeMode+")":""}</td><td>${(e.sante??e.health)!=null?(e.sante??e.health)+" %":"—"}</td><td>${e.v12??"—"}</td><td>${e.temp!=null?n1(e.temp)+" °C":"—"}</td><td>${e.km!=null?Math.round(e.km).toLocaleString("fr-FR"):"—"}</td><td>${e.ignition==="Start"?"mis":e.ignition==="Stop"?"coupé":"—"}</td><td>${e.precond?(e.precond==="Disabled"?"arrêt":e.precond.toLowerCase()):"—"}</td><td>${e.locked==null?"—":(e.lockOk?'<span class="xd-ok">verrouillée</span>':'<span class="xd-bad">'+esc(xTr(e.locked))+'</span>')+(e.opens?' · <span class="xd-bad">ouvert : '+esc(String(e.opens).split(",").map(xTr).join(", "))+'</span>':"")}</td><td>${e.alerts==null?"—":e.alerts?`<span class="xd-warn" title="${esc(e.alertsTxt||"")}">${e.alerts}</span>`:"0"}</td><td>${e.maintDays!=null||e.maintKm!=null?[e.maintDays!=null?e.maintDays+" j":"",e.maintKm!=null?Math.round(e.maintKm).toLocaleString("fr-FR")+" km":""].filter(Boolean).join(" · "):"—"}</td><td>${e.lat!=null?`<a href="https://www.google.com/maps/search/?api=1&query=${e.lat},${e.lon}" target="_blank" rel="noopener">voir</a>`:"—"}</td></tr>`).join("")}</tbody></table></div>`);
     }
-    if(T.length) h+=csec("htrajets",`Trajets (${T.length})`,tripRows(T));
+    if(T.length) h+=csec("htrajets",`Trajets (${T.length})`,`<p>${tripsMapNote(T)}</p>`+tripRows(T));
     if(BR.length) h+=csec("hbruts",`Données complètes reçues de la voiture (${BR.length})`,`<p class="note">Copie intégrale de chaque réponse de la voiture qui a changé ce jour-là (portes, alertes, entretien, programmes, charge, position…).</p>`+BR.slice().reverse().map(b=>{ let o=null; try{ o=JSON.parse(b.json); }catch(e){} return `<details class="xd-day"><summary>${fmtClock(new Date(b.ts))}${b.carAt?` · donnée voiture de ${fmtClock(new Date(b.carAt))}`:""}</summary>${o?`<div class="xd-in">${(()=>{ try{ return extraHtml({raw:o}); }catch(e){ return ""; } })()}</div>`:`<pre class="xd-raw">${esc(b.json||"")}</pre>`}</details>`; }).join(""));
     if(C.length) h+=csec("hrecharges",`Recharges (${C.length})`,chargeRows(C));
     box.innerHTML=h;
   }catch(e){ msg.className="note status err"; msg.textContent=e.code==="permission-denied"?"Accès refusé : ajoute la règle Firestore de l'historique (voir le script PC).":"Chargement impossible ("+(e.code||e.message)+")."; }
 }
+var histSumTrips=[], histSumN=0;
 async function loadHistSum(){
   const box=$("hSum"); if(!fb || !fb.auth.currentUser) return;
   const n=+$("hRange").value, from=new Date(Date.now()-n*86400000); from.setHours(0,0,0,0);
@@ -3009,7 +3083,8 @@ async function loadHistSum(){
     const since=isoDay(from);
     const [tr,ch,sa]=await Promise.all([carColl("trajets").where("jour",">=",since).get(), carColl("recharges").where("jour",">=",since).get(), carColl("sante").get()]);
     const days={};
-    dedupeTrips(tr.docs.map(x=>x.data())).forEach(t=>{ const d=days[t.jour]||={km:0,kwh:0,n:0,rkwh:0,eur:0}; d.km+=t.distance||0; d.kwh+=t.consumption||0; d.n++; });
+    histSumTrips=await withFixedEnds(dedupeTrips(tr.docs.map(x=>x.data())));
+    histSumTrips.forEach(t=>{ const d=days[t.jour]||={km:0,kwh:0,n:0,rkwh:0,eur:0}; d.km+=t.distance||0; d.kwh+=t.consumption||0; d.n++; });
     ch.docs.forEach(x=>{ const c=x.data(), d=days[c.jour]||={km:0,kwh:0,n:0,rkwh:0,eur:0}; d.rkwh+=c.kw||0; d.eur+=+c.price||0; });
     const keys=Object.keys(days).sort().reverse();
     const tot=keys.reduce((a,k)=>({km:a.km+days[k].km,kwh:a.kwh+days[k].kwh,rkwh:a.rkwh+days[k].rkwh,eur:a.eur+days[k].eur}),{km:0,kwh:0,rkwh:0,eur:0});
@@ -3019,6 +3094,7 @@ async function loadHistSum(){
       <div class="car-tbl"><table><thead><tr><th>Jour</th><th>Trajets</th><th>Distance</th><th>Consommé</th><th>Conso</th><th>Rechargé</th><th>Coût</th></tr></thead><tbody>${keys.map(k=>{ const d=days[k]; return `<tr data-day="${k}"><td>${new Date(k+"T12:00").toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"})}</td><td>${d.n||"—"}</td><td>${d.km?n1(d.km)+" km":"—"}</td><td>${d.kwh?n1(d.kwh)+" kWh":"—"}</td><td>${d.km>0&&d.kwh?n1(d.kwh/d.km*100):"—"}</td><td>${d.rkwh?n1(d.rkwh)+" kWh":"—"}</td><td>${d.eur?fmtEur(d.eur):"—"}</td></tr>`; }).join("")}</tbody></table></div>`;
     const S=[];
     if(S.length>1) h+=`<p class="note">Santé de la batterie : ${S[0].niveau} % le ${fmtDT(carDate(S[0].t)).slice(0,5)} → ${S[S.length-1].niveau} % le ${fmtDT(carDate(S[S.length-1].t)).slice(0,5)}.</p>`;
+    histSumN=n; if(histSumTrips.length) h=`<p>${tripsMapNote(histSumTrips)}</p>`+h;
     box.innerHTML=csec("hrecap",n>=36500?"Récapitulatif de tout l'historique":`Récapitulatif sur ${n} jours`,h);
   }catch(e){ box.innerHTML=`<p class="note status err">Récapitulatif impossible (${e.code||e.message}).</p>`; }
 }
@@ -3029,13 +3105,14 @@ const shiftDay=k=>{ const d=new Date(($("hDay").value||isoDay(new Date()))+"T12:
 $("hPrev").addEventListener("click",()=>shiftDay(-1)); $("hNext").addEventListener("click",()=>shiftDay(1));
 $("hToday").addEventListener("click",()=>{ $("hDay").value=isoDay(new Date()); loadHistDay(); });
 $("hDay").addEventListener("change",loadHistDay); $("hRange").addEventListener("change",loadHistSum);
-$("hSum").addEventListener("click",e=>{ const tr=e.target.closest("tr[data-day]"); if(tr){ $("hDay").value=tr.dataset.day; loadHistDay(); $("carHist").scrollIntoView({behavior:"smooth",block:"start"}); } });
+$("hSum").addEventListener("click",e=>{ if(e.target.closest("[data-tmap]")){ tripsOnMap(histSumTrips,histSumN>=36500?"Tout l'historique":`${histSumN} derniers jours`); return; } const tr=e.target.closest("tr[data-day]"); if(tr){ $("hDay").value=tr.dataset.day; loadHistDay(); $("carHist").scrollIntoView({behavior:"smooth",block:"start"}); } });
 $("hDayBody").addEventListener("change",e=>{
   if(e.target.id!=="hMetric" || !histDayData) return;
   histMetric=e.target.value; try{ localStorage.setItem("trajetve-courbe",histMetric); }catch(_){}
   $("hChart").innerHTML=socChart(histDayData.pts,histDayData.et,histMetric);
 });
 $("hDayBody").addEventListener("click",e=>{
+  if(e.target.closest("[data-tmap]") && histDayData?.T){ tripsOnMap(histDayData.T,"Trajets du "+fmtDT(new Date(histDayData.day+"T12:00")).slice(0,5)); return; }
   if(e.target.id!=="hOnMap" || !map || !histDayData) return;
   const P=histDayData.pts.filter(x=>x.lat!=null).map(x=>[x.lat,x.lon]); if(!P.length) return;
   hereLayer.clearLayers();
@@ -3717,12 +3794,10 @@ async function tripsAllLoad(){
   if(!fb || !fb.auth.currentUser){ box.innerHTML='<p class="note status err">Connecte-toi pour voir tout l\'historique.</p>'; return; }
   b.disabled=true; box.innerHTML='<p class="note">Chargement…</p>';
   try{
-    const sn=await carColl("trajets").orderBy("t","desc").get();
-    const L=dedupeTrips([...sn.docs.map(d=>d.data()), ...((lastCarBase?.trips)||[]).map(t=>({...t,t:t.start_at}))]);
-    const seen=new Set(), T=L.filter(t=>{ const k=Math.round(+carDate(t.t)/120000); if(seen.has(k)) return false; seen.add(k); return true; })
-      .sort((a,b)=>(+carDate(b.t)||0)-(+carDate(a.t)||0));
+    const T=await allTripsFixed(true);
     const km=T.reduce((a,t)=>a+(t.distance||0),0), off=T.filter(t=>t.src==="officiel").length;
-    box.innerHTML=`<p class="note">${T.length} trajets · ${n1(km)} km${off?` · dont ${off} de l'historique officiel MyPeugeot`:""}${T.length?` · du ${fmtDT(carDate(T[T.length-1].t)).slice(0,5)} au ${fmtDT(carDate(T[0].t)).slice(0,5)}`:""}</p>`+tripRows(T);
+    box.innerHTML=`<p class="note">${T.length} trajets · ${n1(km)} km${off?` · dont ${off} de l'historique officiel MyPeugeot`:""}${T.length?` · du ${fmtDT(carDate(T[T.length-1].t)).slice(0,5)} au ${fmtDT(carDate(T[0].t)).slice(0,5)}`:""}</p><p>${tripsMapNote(T)}</p>`+tripRows(T);
+    box.querySelector("[data-tmap]")?.addEventListener("click",()=>tripsOnMap(T,"Tous les trajets"));
     b.textContent="Masquer"; b.disabled=false;
     b.onclick=e=>{ e.stopImmediatePropagation(); box.innerHTML=""; b.textContent="Afficher tous les trajets enregistrés"; b.onclick=null; };
   }catch(e){ box.innerHTML=`<p class="note status err">Lecture impossible (${esc(e.code||e.message)}).</p>`; b.disabled=false; }
@@ -3740,7 +3815,7 @@ async function carMergeHist(r){
     const [tr,ch]=await Promise.all([carColl("trajets").orderBy("t","desc").limit(40).get(), carColl("recharges").orderBy("t","desc").limit(40).get()]);
     const key=v=>{ const d=carDate(v); return d?Math.round(+d/120000):null; };   // à 2 min près
     const merge=(list,docs,conv)=>{ const m=new Map(); (list||[]).forEach(x=>m.set(key(x.start_at),x)); docs.forEach(d=>{ const x=conv(d.data()); let k=key(x.start_at); if(k==null) return; k=[k,k-1,k+1].find(z=>m.has(z))??k; m.set(k,{...(m.get(k)||{}),...x}); }); return [...m.values()]; };
-    const trips=dedupeTrips(merge(r.trips,tr.docs,x=>({...x,start_at:x.t})));
+    const trips=(await withFixedEnds(dedupeTrips(merge(r.trips,tr.docs,x=>({...x,start_at:x.t}))).map(x=>({...x,t:x.t||x.start_at})))).map(x=>({...x,start_at:x.start_at||x.t}));
     const chargings=merge(r.chargings,ch.docs,x=>({...x,start_at:x.t,stop_at:x.fin}));
     carRender({...r,trips,chargings,_merged:true});
   }catch(e){ console.error(e); const n=document.querySelector('#carBody [data-k="trajets"] .csec-b')||$("carBody"); n?.insertAdjacentHTML('afterbegin',`<p class="note status err">Historique enregistré illisible (${esc(e.code||e.message)}) : seuls les trajets en mémoire de psacc sont affichés.</p>`); }
