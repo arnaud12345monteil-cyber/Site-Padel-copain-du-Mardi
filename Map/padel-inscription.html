@@ -7,6 +7,12 @@
 
   HISTORIQUE DES VERSIONS DE CE KIT
   ─────────────────────────────────
+  v1.2 — 2026-12-28
+    Équipes constituées : à côté de chaque équipe, ancienneté du duo (« Ensemble : il y a 3 sem. »)
+    et bilan (matchs joués ensemble, V / D / N, date du dernier match). Pages Matchs (saisie),
+    Suivi > Prochaine séance et Suivi > Matchs séance. Page Matchs : liste « Dernière fois
+    ensemble » sous le message de vérification des duos.
+
   v1.1 — 2026-12-24
     Message « Configuration incomplète » détaillé : adresse exacte où la page cherche config.js,
     test direct du fichier (introuvable / erreur de syntaxe), clés trouvées et valeurs manquantes.
@@ -278,8 +284,8 @@ const docRef = doc(db, CFG.collection, CFG.docId);
     document.querySelectorAll('a[href="padel-bots.html"]').forEach(function (a) { a.remove(); });
   }
 })();
-const APP_VERSION = 'v1.1';
-const APP_VERSION_DATE = '2026-12-24';
+const APP_VERSION = 'v1.2';
+const APP_VERSION_DATE = '2026-12-28';
 document.getElementById('app-version').textContent = APP_VERSION + ' — ' + APP_VERSION_DATE;
 
 let currentData = { players: [], sessions: [], bot_reservations: [], player_pins: {}, player_photos: {} };

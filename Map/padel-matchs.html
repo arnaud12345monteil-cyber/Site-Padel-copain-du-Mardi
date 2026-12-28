@@ -7,12 +7,18 @@
 
   HISTORIQUE DES VERSIONS DE CE KIT
   ─────────────────────────────────
+  v1.2 — 2026-12-28
+    Équipes constituées : à côté de chaque équipe, ancienneté du duo (« Ensemble : il y a 3 sem. »)
+    et bilan (matchs joués ensemble, V / D / N, date du dernier match). Pages Matchs (saisie),
+    Suivi > Prochaine séance et Suivi > Matchs séance. Page Matchs : liste « Dernière fois
+    ensemble » sous le message de vérification des duos.
+
   v1.1 — 2026-12-24
     Message « Configuration incomplète » détaillé : adresse exacte où la page cherche config.js,
     test direct du fichier (introuvable / erreur de syntaxe), clés trouvées et valeurs manquantes.
 
   v1.0 — 2026-12-24
-    Version initiale, dérivée de padel-matchs v1.22 (site d'origine, 24/12/2026).
+    Version initiale, dérivée de padel-matchs v1.23 (site d'origine, 24/12/2026).
     À partir d'ici, ce fichier évolue seul : ajouter ici une entrée par modification
     et mettre à jour APP_VERSION et APP_VERSION_DATE plus bas.
 -->
@@ -73,6 +79,10 @@
   .btn.secondary.swap-on { border-color: var(--accent); color: var(--accent); background: rgba(184,245,60,0.08); }
   .team-row .team-since { font-family: 'DM Sans', sans-serif; font-size: 11px; color: var(--muted); text-align: right; line-height: 1.3; }
   .team-row .team-since.recent { color: var(--warn, #ffb347); }
+  .team-row .team-since .team-stats { color: var(--muted); font-size: 10px; margin-top: 2px; }
+  #recent-detail { margin-top: 4px; }
+  #recent-detail .rd-title { margin-top: 2px; }
+  #recent-detail .rd-line.recent { color: var(--warn, #ffb347); }
   .weeks-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--muted); }
   .weeks-row select { width: auto; background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 13px; }
   .team-row .remove-team { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 8px; }
@@ -212,6 +222,7 @@
       </div>
       <div class="hint" id="strategy-hint"></div>
       <div class="hint" id="recent-hint"></div>
+      <div class="hint" id="recent-detail"></div>
       <div class="hint" id="swap-hint" style="display:none"></div>
     </div>
 
@@ -330,8 +341,8 @@ const db = firebase.firestore();
     document.querySelectorAll('a[href="padel-bots.html"]').forEach(function (a) { a.remove(); });
   }
 })();
-const APP_VERSION = 'v1.1';
-const APP_VERSION_DATE = '2026-12-24';
+const APP_VERSION = 'v1.2';
+const APP_VERSION_DATE = '2026-12-28';
 document.getElementById('app-version').textContent = APP_VERSION + ' — ' + APP_VERSION_DATE;
 const docRef = db.collection(CFG.collection).doc(CFG.docId);
 
@@ -837,13 +848,16 @@ function renderTeams() {
   list.classList.toggle('swap-mode', swapMode);
   let since = [];
   try { if (state.matches && state.matches.length) since = teamSinceDays(document.getElementById('session-select').value, teams); } catch (e) { console.error('teamSinceDays:', e); }
+  let statsLines = [];
+  try { if (state.matches && state.matches.length) statsLines = teamStatsLines(document.getElementById('session-select').value, teams); } catch (e) { console.error('teamStatsLines:', e); }
   list.innerHTML = teams.map((t, i) =>
     '<div class="team-row"><div class="team-label">Équipe ' + (i+1) + '</div>'
     + '<div class="team-players" style="color:' + TEAM_COLORS[i % TEAM_COLORS.length] + '">'
     +   t.players.map((p, k) => '<span class="tp' + (swapSel && swapSel.i === i && swapSel.k === k ? ' sel' : '') + '"'
           + (swapMode ? ' onclick="swapPick(' + i + ',' + k + ')"' : '') + '>' + p + '</span>').join(' + ')
     + '</div>'
-    + (since[i] !== undefined ? '<div class="team-since' + (getPartnerWeeks() > 0 && isRecentDays(since[i]) ? ' recent' : '') + '">' + sinceText(since[i]) + '</div>' : '')
+    + (since[i] !== undefined ? '<div class="team-since' + (getPartnerWeeks() > 0 && isRecentDays(since[i]) ? ' recent' : '') + '"><div>' + sinceText(since[i]) + '</div>'
+        + (statsLines[i] ? '<div class="team-stats">' + statsLines[i] + '</div>' : '') + '</div>' : '')
     + '<button class="remove-team" onclick="removeTeam(' + i + ')" title="Dissoudre">✕</button></div>'
   ).join('');
   renderAvailableGrid();
@@ -1149,12 +1163,79 @@ function sinceText(days) {
   if (days <= 0) return 'Ensemble : cette séance';
   return 'Ensemble : il y a ' + Math.ceil(days / 7) + ' sem.';
 }
+// Bilan de chaque duo sur tout l'historique jusqu'à la date : matchs réellement
+// joués (score saisi), victoires, défaites, nuls. Même exclusion que pour la
+// dernière date : les matchs programmés pour les équipes actuelles ne comptent pas.
+function teamTogetherStats(date, teamsArr) {
+  const st = teamsArr.map(t => t.players.length === 2 ? { n: 0, w: 0, l: 0, d: 0 } : undefined);
+  const byKey = new Map();
+  teamsArr.forEach((t, i) => { if (st[i]) byKey.set(pairKey(t.players[0], t.players[1]), st[i]); });
+  (state.matches || []).forEach(m => {
+    if (!m.sessionDate || !date || m.sessionDate > date || !Array.isArray(m.score)) return;
+    const keyOf = t => { const u = [...new Set(t || [])]; return u.length === 2 ? pairKey(u[0], u[1]) : null; };
+    const k1 = keyOf(m.team1), k2 = keyOf(m.team2);
+    if (m.sessionDate === date && k1 && k2 && byKey.has(k1) && byKey.has(k2)) return;
+    const a = Number(m.score[0]), b = Number(m.score[1]);
+    if (isNaN(a) || isNaN(b)) return;
+    [[k1, a, b], [k2, b, a]].forEach(([k, f, g]) => {
+      const o = k && byKey.get(k);
+      if (!o) return;
+      o.n++;
+      if (f > g) o.w++; else if (f < g) o.l++; else o.d++;
+    });
+  });
+  return st;
+}
+const fmtDateShort = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(2, 4);
+// Une ligne par équipe (chaîne vide si le duo n'a encore aucun match joué).
+function teamStatsLines(date, teamsArr) {
+  const st = teamTogetherStats(date, teamsArr);
+  const last = lastPartneredDates(date, teamsArr);
+  return teamsArr.map((t, i) => {
+    const o = st[i];
+    if (!o || !o.n) return '';
+    const parts = [o.n + (o.n > 1 ? ' matchs' : ' match') + ' ensemble', o.w + ' V', o.l + ' D'];
+    if (o.d) parts.push(o.d + ' N');
+    const d = last.get(pairKey(t.players[0], t.players[1]));
+    if (d) parts.push(d === date ? 'dernier : cette séance' : 'dernier le ' + fmtDateShort(d));
+    return parts.join(' · ');
+  });
+}
+function weeksAgoText(days) {
+  if (days === null || days === undefined) return 'jamais';
+  if (days <= 0) return 'cette séance';
+  return 'il y a ' + Math.ceil(days / 7) + ' sem.';
+}
+// Liste "Dernière fois ensemble" sous le message de vérification : du duo le
+// plus récent au plus ancien, les duos jamais associés en dernier.
+function renderRecentDetail() {
+  const el = document.getElementById('recent-detail');
+  if (!el) return;
+  el.textContent = '';
+  const date = document.getElementById('session-select').value;
+  if (!teams.length || !date || !(state.matches && state.matches.length)) return;
+  const since = teamSinceDays(date, teams);
+  const rows = teams.map((t, i) => ({ t, d: since[i] })).filter(r => r.d !== undefined);
+  if (!rows.length) return;
+  rows.sort((x, y) => (x.d === null ? 1e9 : x.d) - (y.d === null ? 1e9 : y.d));
+  const title = document.createElement('div');
+  title.className = 'rd-title';
+  title.textContent = 'Dernière fois ensemble, du plus récent au plus ancien :';
+  el.appendChild(title);
+  rows.forEach(r => {
+    const line = document.createElement('div');
+    line.className = 'rd-line' + (getPartnerWeeks() > 0 && isRecentDays(r.d) ? ' recent' : '');
+    line.textContent = r.t.players.join(' + ') + ' — ' + weeksAgoText(r.d);
+    el.appendChild(line);
+  });
+}
 function recentRepeatsForTeams(date, teamsArr) {
   const since = teamSinceDays(date, teamsArr);
   return teamsArr.filter((t, i) => getPartnerWeeks() > 0 && isRecentDays(since[i])).map(t => t.players);
 }
 
 function renderRecentHint() {
+  try { renderRecentDetail(); } catch (e) { console.error('renderRecentDetail:', e); }
   const el = document.getElementById('recent-hint');
   if (!el) return;
   const date = document.getElementById('session-select').value;

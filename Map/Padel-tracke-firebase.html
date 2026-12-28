@@ -5,12 +5,18 @@
 
   HISTORIQUE DES VERSIONS DE CE KIT
   ─────────────────────────────────
+  v1.2 — 2026-12-28
+    Équipes constituées : à côté de chaque équipe, ancienneté du duo (« Ensemble : il y a 3 sem. »)
+    et bilan (matchs joués ensemble, V / D / N, date du dernier match). Pages Matchs (saisie),
+    Suivi > Prochaine séance et Suivi > Matchs séance. Page Matchs : liste « Dernière fois
+    ensemble » sous le message de vérification des duos.
+
   v1.1 — 2026-12-24
     Message « Configuration incomplète » détaillé : adresse exacte où la page cherche config.js,
     test direct du fichier (introuvable / erreur de syntaxe), clés trouvées et valeurs manquantes.
 
   v1.0 — 2026-12-24
-    Version initiale, dérivée de tracker v1.84 (site d'origine, 24/12/2026).
+    Version initiale, dérivée de tracker v1.85 (site d'origine, 24/12/2026).
     À partir d'ici, ce fichier évolue seul : ajouter ici une entrée par modification
     et mettre à jour APP_VERSION et APP_VERSION_DATE plus bas.
 -->
@@ -278,6 +284,14 @@
   .pair-matrix td.pc-sum { border-left: 1px solid var(--border); text-align: center; white-space: nowrap; font-size: 11px; font-weight: 700; padding: 7px 8px; min-width: 44px; color: var(--text); }
   .pair-matrix td.pc-sum.full { color: var(--accent); }
   /* Filtre par équipe au-dessus des matchs d'une date */
+  .tg-info { margin-left: auto; text-align: right; font-size: 10px; line-height: 1.35; color: var(--muted); }
+  .tg-info .tg-since.recent { color: var(--warn, #ffb347); }
+  .tg-info .tg-stats { margin-top: 1px; }
+  .tg-teams { margin: 0 0 10px; padding: 8px 12px; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; }
+  .tg-teams .tg-title { font-size: 9px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin-bottom: 6px; }
+  .tg-teams .tg-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 3px 0; }
+  .tg-teams .tg-row + .tg-row { border-top: 1px solid var(--border); }
+  .tg-teams .tg-names { font-family: 'Bebas Neue', sans-serif; font-size: 15px; letter-spacing: 0.5px; text-transform: uppercase; }
   .team-filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
   .no-bot [data-tab="tab-bot"], .no-bot [data-tab="tab-tasks"], .no-bot #tab-bot, .no-bot #tab-tasks, .no-bot #pc-status-badge { display: none !important; }
   .team-filter-chip { background: var(--surface2); border: 1px solid var(--border); color: var(--muted); font-family: 'Bebas Neue', sans-serif; text-transform: uppercase; font-size: 14px; letter-spacing: 0.5px; line-height: 1.2; padding: 4px 11px; border-radius: 14px; cursor: pointer; transition: color 0.15s, border-color 0.15s, background 0.15s; }
@@ -653,7 +667,7 @@
     <h2>Renommer le joueur</h2>
     <div class="modal-row">
       <label>Nom actuel</label>
-      <div id="rename-current" style="color:var(--muted);font-size:12px;padding:6px 0;letter-spacing:1px">Olivier D</div>
+      <div id="rename-current" style="color:var(--muted);font-size:12px;padding:6px 0;letter-spacing:1px"></div>
     </div>
     <div class="modal-row">
       <label>Nouveau nom complet</label>
@@ -899,8 +913,8 @@ if (window.__PADEL_CONFIG_ERROR) throw new Error('Configuration incomplète : ' 
 const SEED_DATA = { matches: [], players: [], sessions: [] };
 
 var state = { players: [], sessions: [], matches: [], deleted_sessions: [], bot_reservations: [], date_filters: {}, player_photos: {}, player_pins: {} };
-const APP_VERSION = 'v1.1';
-const APP_VERSION_DATE = '2026-12-24';
+const APP_VERSION = 'v1.2';
+const APP_VERSION_DATE = '2026-12-28';
   
 // ── Firebase ──────────────────────────────────────────────────────────────────
 firebase.initializeApp(CFG.firebase);
@@ -1770,6 +1784,77 @@ function teamsForDate(date) {
 
 const TEAM_COLORS = ['var(--accent)', 'var(--accent2)', 'var(--yellow)', '#7ab8ff', '#e08ce0', '#ff9f6e'];
 
+// ── Ancienneté et bilan d'un duo (équipes constituées) ──────────────────────
+// Même règle que la page "Saisir des matchs" : on regarde tout l'historique
+// jusqu'à la date de la séance. Le bilan (matchs, V, D, N) ne compte que les
+// matchs avec un score. Les matchs du jour qui opposent deux équipes actuelles
+// sont le programme de ces équipes, pas un partenariat antérieur : ignorés.
+function tgWeeks() {
+  try {
+    const n = parseInt(localStorage.getItem(LSK('padel_partner_weeks')), 10);
+    return (n >= 0 && n <= 12) ? n : 4;
+  } catch (e) { return 4; }
+}
+const tgKey = (a, b) => [String(a).trim(), String(b).trim()].sort().join('||');
+function tgIso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function tgTeamInfo(date, teamsArr) {
+  const out = teamsArr.map(t => (t && t.length === 2) ? { key: tgKey(t[0], t[1]), n: 0, w: 0, l: 0, d: 0, last: null } : null);
+  if (!date || !out.some(Boolean)) return out.map(() => null);
+  const byKey = new Map();
+  out.forEach(o => { if (o) byKey.set(o.key, o); });
+  const sideKey = t => { const u = [...new Set((t || []).map(p => String(p).trim()))]; return u.length === 2 ? tgKey(u[0], u[1]) : null; };
+  (state.matches || []).forEach(m => {
+    if (!m.sessionDate || m.sessionDate > date) return;
+    const k1 = sideKey(m.team1), k2 = sideKey(m.team2);
+    const scored = Array.isArray(m.score);
+    if (m.sessionDate === date) {
+      if (k1 && k2 && byKey.has(k1) && byKey.has(k2)) return;   // programme des équipes actuelles
+    } else if (!scored) {
+      return;                                                   // match prévu mais jamais joué
+    }
+    const a = scored ? Number(m.score[0]) : NaN, b = scored ? Number(m.score[1]) : NaN;
+    [[k1, a, b], [k2, b, a]].forEach(([k, f, g]) => {
+      const o = k && byKey.get(k);
+      if (!o) return;
+      if (!o.last || o.last < m.sessionDate) o.last = m.sessionDate;
+      if (isNaN(f) || isNaN(g)) return;
+      o.n++;
+      if (f > g) o.w++; else if (f < g) o.l++; else o.d++;
+    });
+  });
+  const weeks = tgWeeks();
+  return out.map(o => {
+    if (!o) return null;
+    let days = null;
+    if (o.last) days = Math.round((new Date(date + 'T12:00:00') - new Date(o.last + 'T12:00:00')) / 86400000);
+    const since = days === null ? 'Ensemble : jamais' : days <= 0 ? 'Ensemble : cette séance' : 'Ensemble : il y a ' + Math.ceil(days / 7) + ' sem.';
+    let stats = '';
+    if (o.n) {
+      const parts = [o.n + (o.n > 1 ? ' matchs' : ' match') + ' ensemble', o.w + ' V', o.l + ' D'];
+      if (o.d) parts.push(o.d + ' N');
+      if (o.last) parts.push(o.last === date ? 'dernier : cette séance' : 'dernier le ' + o.last.slice(8, 10) + '/' + o.last.slice(5, 7) + '/' + o.last.slice(2, 4));
+      stats = parts.join(' · ');
+    }
+    return { since, stats, recent: weeks > 0 && days !== null && Math.ceil(Math.max(days, 0) / 7) <= weeks };
+  });
+}
+function tgInfoHtml(info) {
+  if (!info) return '';
+  return '<div class="tg-info"><div class="tg-since' + (info.recent ? ' recent' : '') + '">' + escHtml(info.since) + '</div>'
+    + (info.stats ? '<div class="tg-stats">' + escHtml(info.stats) + '</div>' : '') + '</div>';
+}
+// Bloc "Équipes constituées" de l'onglet "Matchs séance" (dates qui ont des équipes enregistrées).
+function tgTeamsBlockHtml(date) {
+  const teams = teamsForDate(date);
+  if (!teams.length) return '';
+  let infos = teams.map(() => null);
+  try { infos = tgTeamInfo(date, teams); } catch (e) { console.error('tgTeamInfo:', e); }
+  return '<div class="tg-teams"><div class="tg-title">Équipe' + (teams.length > 1 ? 's' : '') + ' constituée' + (teams.length > 1 ? 's' : '') + '</div>'
+    + teams.map((t, i) => '<div class="tg-row"><span class="tg-names" style="color:' + TEAM_COLORS[i % TEAM_COLORS.length] + '">'
+        + t.map(p => escHtml(shortName(p))).join(' + ') + '</span>' + tgInfoHtml(infos[i]) + '</div>').join('')
+    + '</div>';
+}
+
 // Couleur de chaque équipe constituée d'une date (même rang que dans la liste
 // "Équipes constituées"), indexée par matchTeamKey(joueurs). Une paire absente
 // de cette liste n'a pas de couleur (undefined) : l'appelant garde son style.
@@ -1982,6 +2067,8 @@ function teamsBlockHtml(date) {
   // Le bouton ajoute en dessous la liste des matchs de la séance.
   const multi = teams.length > 1;
   const withMatches = !!_teamsMatchView[date];
+  let tgInfos = teams.map(() => null);
+  try { tgInfos = tgTeamInfo(date, teams); } catch (e) { console.error('tgTeamInfo:', e); }
   return '<div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);width:100%">'
     + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">'
     +   '<div style="font-size:9px;color:var(--muted);letter-spacing:2px;text-transform:uppercase">Équipe' + (multi ? 's' : '') + ' constituée' + (multi ? 's' : '') + '</div>'
@@ -1991,11 +2078,12 @@ function teamsBlockHtml(date) {
     + '<div style="display:flex;flex-direction:column;gap:6px">'
     +   teams.map((team, i) => {
           const color = TEAM_COLORS[i % TEAM_COLORS.length];
-          return '<div style="display:flex;align-items:center;gap:8px">'
+          return '<div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px">'
             + '<span style="font-size:10px;color:var(--muted);min-width:14px">' + (i + 1) + '</span>'
             + '<span style="display:inline-flex;gap:4px;flex-wrap:wrap">'
             +   team.map(p => '<span class="ns-chip" style="color:' + color + '">' + shortName(p) + '</span>').join('')
             + '</span>'
+            + tgInfoHtml(tgInfos[i])
             + '</div>';
         }).join('')
     + '</div>'
@@ -3732,9 +3820,9 @@ function matchesBlockHtml(date, matchesOfDate) {
     .map(x => matchCard(x.m, false, x.num))
     .join('');
   if (!cards && (activeKey || _matchPlayerFilter.length)) {
-    return bar + '<div style="color:var(--muted);font-size:12px;padding:8px 0">Aucun match ne correspond au filtre.</div>';
+    return tgTeamsBlockHtml(date) + bar + '<div style="color:var(--muted);font-size:12px;padding:8px 0">Aucun match ne correspond au filtre.</div>';
   }
-  return bar + '<div class="matches-grid">' + cards + '</div>';
+  return tgTeamsBlockHtml(date) + bar + '<div class="matches-grid">' + cards + '</div>';
 }
 
 function setMatchTeamFilter(date, teamIdx) {
