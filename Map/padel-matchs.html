@@ -7,6 +7,10 @@
 
   HISTORIQUE DES VERSIONS DE CE KIT
   ─────────────────────────────────
+  v1.3 — 2026-12-28
+    Pages Inscription et Matchs : bouton flèche « ← » à gauche de la barre du haut pour revenir
+    à la page Suivi sans fermer la fenêtre (le tracker n'a pas changé).
+
   v1.2 — 2026-12-28
     Équipes constituées : à côté de chaque équipe, ancienneté du duo (« Ensemble : il y a 3 sem. »)
     et bilan (matchs joués ensemble, V / D / N, date du dernier match). Pages Matchs (saisie),
@@ -18,7 +22,7 @@
     test direct du fichier (introuvable / erreur de syntaxe), clés trouvées et valeurs manquantes.
 
   v1.0 — 2026-12-24
-    Version initiale, dérivée de padel-matchs v1.23 (site d'origine, 24/12/2026).
+    Version initiale, dérivée de padel-matchs v1.24 (site d'origine, 24/12/2026).
     À partir d'ici, ce fichier évolue seul : ajouter ici une entrée par modification
     et mettre à jour APP_VERSION et APP_VERSION_DATE plus bas.
 -->
@@ -151,6 +155,9 @@
   .app-nav a.app-nav-admin { display: none; }
   .app-nav a.app-nav-admin.show { display: flex; }
   .app-nav-right { margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 0 8px; flex-shrink: 0; }
+  .app-nav { padding-left: 0; }
+  .app-nav a.app-back { position: sticky; left: 0; z-index: 2; flex-shrink: 0; align-self: stretch; min-width: 48px; justify-content: center; padding: 0 12px; margin: 0 4px 0 0; color: var(--accent); background: var(--surface); border-right: 1px solid var(--border); border-bottom-color: transparent; }
+  .app-nav a.app-back:hover, .app-nav a.app-back:active { color: var(--text); }
   #install-btn { display: none; background: rgba(184,245,60,0.08); border: 1px solid var(--accent); color: var(--accent); font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 1px; padding: 5px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
   #install-btn:hover { background: rgba(184,245,60,0.16); }
 </style>
@@ -158,6 +165,7 @@
 <body class="locked">
 
 <nav class="app-nav">
+  <a href="Padel-tracke-firebase.html" class="app-back" aria-label="Retour au suivi" title="Retour au suivi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></a>
   <a href="Padel-tracke-firebase.html">🏠 Suivi</a>
   <a href="padel-inscription.html">📝 Inscription</a>
   <a href="padel-matchs.html" class="app-nav-admin show current">🎾 Matchs</a>
@@ -341,7 +349,7 @@ const db = firebase.firestore();
     document.querySelectorAll('a[href="padel-bots.html"]').forEach(function (a) { a.remove(); });
   }
 })();
-const APP_VERSION = 'v1.2';
+const APP_VERSION = 'v1.3';
 const APP_VERSION_DATE = '2026-12-28';
 document.getElementById('app-version').textContent = APP_VERSION + ' — ' + APP_VERSION_DATE;
 const docRef = db.collection(CFG.collection).doc(CFG.docId);
