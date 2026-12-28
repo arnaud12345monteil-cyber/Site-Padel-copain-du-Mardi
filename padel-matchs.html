@@ -2,33 +2,260 @@
 <html lang="fr">
 <head>
 <!--
-  Padel Matchs — version du kit « groupe 2 », indépendante du site d'origine.
-  Réglages du groupe : config.js.
+  PADEL MATCHS — Historique des versions
+  ─────────────────────────────────────────
+  v1.24 — 2026-12-28
+    Barre du haut : bouton flèche "←" à gauche (toujours visible, même quand
+    la barre défile) pour revenir à la page Suivi sans fermer la fenêtre.
 
-  HISTORIQUE DES VERSIONS DE CE KIT
-  ─────────────────────────────────
-  v1.3 — 2026-12-28
-    Pages Inscription et Matchs : bouton flèche « ← » à gauche de la barre du haut pour revenir
-    à la page Suivi sans fermer la fenêtre (le tracker n'a pas changé).
+  v1.23 — 2026-12-28
+    - Sous "Ensemble : il y a N sem." de chaque équipe, une 2e ligne donne le
+      bilan du duo : nombre de matchs joués ensemble, victoires / défaites
+      (/ nuls) et date du dernier match ensemble. Seuls les matchs avec un
+      score comptent ; rien ne s'affiche si le duo n'a jamais joué.
+    - Sous le message de vérification des duos, nouvelle liste "Dernière
+      fois ensemble" : un duo par ligne, du plus récent au plus ancien, avec
+      l'ancienneté en semaines ("jamais" en fin de liste). Elle reste
+      affichée même quand le réglage de semaines est à 0.
 
-  v1.2 — 2026-12-28
-    Équipes constituées : à côté de chaque équipe, ancienneté du duo (« Ensemble : il y a 3 sem. »)
-    et bilan (matchs joués ensemble, V / D / N, date du dernier match). Pages Matchs (saisie),
-    Suivi > Prochaine séance et Suivi > Matchs séance. Page Matchs : liste « Dernière fois
-    ensemble » sous le message de vérification des duos.
+  v1.22 — 2026-12-24
+    Page configurable (second groupe indépendant) : base Firebase, nom du
+    groupe, mot de passe admin et lien vers les bots viennent de config.js.
+    Sans config.js, valeurs du groupe d'origine : aucun changement pour lui.
 
-  v1.1 — 2026-12-24
-    Message « Configuration incomplète » détaillé : adresse exacte où la page cherche config.js,
-    test direct du fichier (introuvable / erreur de syntaxe), clés trouvées et valeurs manquantes.
+  v1.21 — 2026-12-21
+    - Dans "Équipes", chaque équipe affiche maintenant, juste à côté, depuis
+      combien de semaines ses deux joueurs ne se sont pas retrouvés
+      ensemble ("Ensemble : il y a 3 sem.", "jamais", ou "cette séance" si
+      c'était une manche précédente du jour). Calculé sur tout l'historique,
+      pas seulement la fenêtre récente ; en orange si le duo est dans la
+      fenêtre à éviter.
+    - Nouveau réglage "Éviter les duos ayant joué ensemble depuis moins de
+      N semaines" (0 à 12, 4 par défaut, mémorisé sur l'appareil) au-dessus
+      des boutons de formation. Il pilote "Varier les partenaires", "Manche
+      suivante" et le message d'alerte. 0 = ne pas tenir compte de la
+      récence (seule la fréquence depuis le début compte encore).
 
-  v1.0 — 2026-12-24
-    Version initiale, dérivée de padel-matchs v1.24 (site d'origine, 24/12/2026).
-    À partir d'ici, ce fichier évolue seul : ajouter ici une entrée par modification
-    et mettre à jour APP_VERSION et APP_VERSION_DATE plus bas.
+  v1.20 — 2026-12-14
+    Le message "ces duos ont déjà joué ensemble ces 4 dernières semaines"
+    (sous les boutons de formation d'équipes) disparaissait dès qu'on quittait
+    l'onglet puis qu'on revenait : il n'était écrit qu'au moment du clic. Il
+    est maintenant recalculé à partir des équipes affichées à chaque
+    affichage (retour sur l'onglet, changement de date, rechargement,
+    échange de 2 joueurs, équipes composées à la main ou autrement que par
+    "Varier les partenaires"), dans une ligne à part sous le message de
+    stratégie. Un match du même jour ne compte comme "déjà joué ensemble" que
+    s'il vient d'une manche précédente (le programme des équipes actuelles
+    n'est pas compté contre elles-mêmes).
+
+  v1.19 — 2026-12-11
+    "Varier les partenaires" (et "Manche suivante", qui l'utilise) : nouveau
+    critère prioritaire. Deux joueurs qui ont fait équipe ensemble au cours des
+    4 dernières semaines (les 28 jours qui précèdent la date de la séance,
+    manches déjà jouées ou déjà programmées ce jour-là comprises) ne sont
+    remis ensemble que si c'est inévitable avec les joueurs présents. Le
+    nombre de duos "récents" est d'abord minimisé sur l'ensemble des équipes
+    (recherche exhaustive, pas un tirage glouton qui pouvait s'enfermer dans
+    une impasse alors qu'une solution existait), puis le critère précédent
+    (duos les moins souvent formés depuis le début) départage, puis le hasard.
+    Le message sous le bouton indique si tous les duos sont nouveaux ou, sinon,
+    lesquels ont déjà joué ensemble récemment. Au-delà de 20 joueurs présents,
+    retour à l'ancien tirage glouton (la recherche exhaustive deviendrait
+    trop lourde). Les matchs d'une autre date ne comptent que s'ils ont un
+    score (un match prévu mais jamais joué n'est pas un partenariat).
+
+  v1.18 — 2026-10-20
+    Étape 3 "Équipes" : nouveau bouton "⇄ Intervertir 2 joueurs". On touche un
+    joueur d'une équipe puis un joueur d'une autre équipe : ils échangent leur
+    place. Le programme de la séance ne bouge pas : les matchs prévus (sans
+    score) gardent leur numéro d'ordre, leur tour, leur terrain et leurs
+    adversaires, seuls les noms des deux joueurs changent. Les matchs déjà
+    joués (score saisi) ne sont jamais modifiés. Si des confrontations sont
+    affichées mais pas encore enregistrées, une confirmation propose de les
+    enregistrer sans score pour figer le programme (sinon elles seraient
+    recalculées avec les nouvelles équipes). Écriture en une seule transaction
+    Firestore (équipes + matchs), sur les données les plus récentes.
+
+  v1.17 — 2026-10-19
+    Couleurs d'équipe identiques à celles du tracker (bloc "Équipes
+    constituées" de l'onglet "Prochaine séance", onglet "Matchs séance") :
+    chaque équipe composée a sa couleur (même palette, même ordre), reprise
+    sur les noms de la liste "Équipes" et sur les deux côtés de chaque
+    confrontation. Une équipe est reconnue par ses deux joueurs ; une paire
+    qui ne correspond à aucune équipe composée garde ses couleurs d'origine
+    (vert / turquoise). Aucun changement de calcul ni d'enregistrement.
+
+  v1.16 — 2026-10-14
+    Numéro de terrain : quand l'intitulé de la réservation n'avait pas
+    exactement la forme "Terrain n.6", c'est tout le texte ("Padel - Terrain
+    6 - Outdoor") qui était mémorisé puis affiché. Le numéro est maintenant
+    extrait de façon plus tolérante et l'affichage est "Terrain 6" (les
+    valeurs déjà enregistrées sont nettoyées à l'affichage).
+
+  v1.15 — 2026-10-14
+    (1) Les noms des joueurs (équipes, joueurs présents, confrontations)
+    utilisent la même police en capitales que l'onglet "Matchs séance" du
+    tracker (Bebas Neue). (2) Bouton 📊 dans la barre du haut, comme le mode
+    jour/nuit : masque ou affiche les statistiques de confrontations ("Face-
+    à-face inédits", "déjà joués", détail des duels) pour alléger l'écran. Le
+    choix est mémorisé sur l'appareil et partagé avec la page Suivi. Visible
+    par défaut.
+
+  v1.14 — 2026-10-14
+    Statistiques d'opposition : en plus de "Face-à-face inédits : x/4", la
+    ligne indique maintenant le nombre total de duels déjà joués ("déjà
+    joués 5 fois") et le détail par paire s'affiche en clair sous le match
+    ("Déjà croisés : Arthur / Dan ×2 · …") au lieu d'une simple infobulle,
+    introuvable sur téléphone.
+
+  v1.13 — 2026-10-14
+    Les statistiques d'opposition ("Face-à-face inédits : x/4") ne disparaissent
+    plus une fois les matchs enregistrés : elles sont recalculées pour chaque
+    match d'après l'historique chronologique (date de séance puis ordre
+    d'enregistrement), donc aussi pour les matchs plus anciens. Le détail des
+    face-à-face déjà joués avant le match s'affiche en infobulle.
+
+  v1.12 — 2026-10-14
+    Étape 4 : choix du nombre de matchs de la séance (liste 1 à
+    6, 3 par défaut = 1h30 de jeu en matchs de 30 min). Le bouton ne génère
+    plus "toutes les confrontations possibles" mais au plus autant de tours
+    (créneaux de 30 min) que ce nombre, chaque joueur jouant au plus ce
+    nombre de matchs. Quand il y a
+    plus d'équipes que de matchs à jouer (ex. 6 équipes, 3 matchs chacune), les
+    adversaires retenus sont ceux qui se sont le moins affrontés par le
+    passé. Les matchs déjà enregistrés pour la date comptent dans le quota,
+    y compris ceux d'une manche précédente avec d'autres équipes : une fois
+    le quota atteint, plus rien n'est proposé (message) jusqu'à ce qu'on
+    l'augmente. Si les équipes n'ont pas assez d'adversaires différents pour
+    atteindre le quota (ex. 4 équipes et 5 matchs), un message l'indique ;
+    "Rejouer cette confrontation" permet de compléter. Changer le quota
+    conserve les scores déjà saisis dans les propositions non enregistrées.
+
+  v1.11 — 2026-10-14
+    Étape 4 : les confrontations proposées sont maintenant CLASSÉES au lieu
+    d'être listées dans l'ordre de création des équipes. Le classement tient
+    compte de tout l'historique des matchs : on propose en priorité les
+    affrontements où les adversaires se sont le moins souvent rencontrés
+    (d'abord le moins de paires de joueurs déjà opposées, puis le moins de
+    face-à-face cumulés). Chaque confrontation reçoit un numéro d'ordre, un
+    tour (matchs jouables en même temps, au plus un par terrain réservé, sans
+    équipe en double) et un terrain pris parmi les terrains réservés par le
+    bot pour cette date. Le tour 1 est choisi uniquement sur la nouveauté des
+    adversaires ; aux tours suivants, les équipes qui ont le moins joué
+    passent d'abord (rotation si le nombre d'équipes est impair). Chaque ligne
+    indique combien de face-à-face individuels sont inédits (ex. 3/4). Ordre,
+    tour et terrain sont mémorisés à l'enregistrement (champs ordre/tour/
+    terrain du match) ; les matchs plus anciens n'en ont pas et s'affichent
+    comme avant. Sans réservation trouvée pour la date, seuls ordre et tour
+    sont affichés.
+  v1.10 — 2026-09-21
+    Correction du bug introduit par le correctif "Manche suivante" de la
+    v1.9 : avec 4 joueurs (ou plus généralement dès qu'une confrontation de
+    la manche précédente était déjà enregistrée), cliquer sur "Manche
+    suivante" faisait réapparaître les équipes de la manche PRÉCÉDENTE en
+    plus des nouvelles — un joueur se retrouvait alors dans 2 équipes à la
+    fois, parfois opposées l'une à l'autre. Cause : la fonction chargée de
+    récupérer les équipes saisies hors de cette page (ex. bouton "+ Match")
+    ne distinguait pas "équipe orpheline à récupérer" et "équipe d'une
+    manche passée" — elle réinjectait systématiquement toute composition
+    d'équipe trouvée dans l'historique des matchs de la date, même quand ses
+    joueurs étaient déjà engagés dans la nouvelle manche. Elle ignore
+    désormais toute équipe historique dont au moins un joueur appartient
+    déjà à une équipe de la manche en cours.
+
+  v1.9 — 2026-09-21
+    Deux correctifs sur "Manche suivante" :
+    1) "🆕 Manche suivante" ne se contentait plus de vider les équipes en
+       attendant un second clic sur "Varier les partenaires" : elle forme
+       maintenant automatiquement une nouvelle composition d'équipes (avec
+       partenaires différents) dès ce même clic.
+    2) Décocher un joueur dans "Joueurs présents" alors qu'il faisait partie
+       d'une équipe ne laissait plus son/ses coéquipier(s) coincé(s) dans une
+       équipe orpheline à 1 seul joueur (jamais nettoyée) : l'équipe entière
+       est maintenant dissoute, ce qui évite les équipes incomplètes qui
+       s'accumulaient et faussaient "Varier les partenaires".
+
+  v1.8 — 2026-09-21
+    Bouton 🗑️ sur chaque confrontation de l'étape 4, pour la supprimer sans
+    passer par l'onglet "Matchs de la séance" de la page principale. Sur une
+    confrontation déjà enregistrée, une confirmation est demandée puis la
+    suppression est définitive (Firebase) ; sur une proposition pas encore
+    enregistrée, elle est simplement retirée de la liste.
+
+  v1.7 — 2026-09-21
+    Nouveau bouton "🆕 Manche suivante (nouvelles équipes)" (étape 3) : vide
+    la composition d'équipes en cours pour en former une nouvelle (ex. autres
+    partenaires), SANS toucher aux confrontations déjà enregistrées lors des
+    manches précédentes — contrairement à "Tout réinitialiser", qui propose
+    de les supprimer. Permet d'enchaîner plusieurs matchs le même jour en
+    changeant les équipes à chaque fois (le bouton "Varier les partenaires"
+    évite déjà naturellement de reproposer les mêmes duos d'une manche à
+    l'autre, puisqu'il se base sur l'historique des matchs déjà enregistrés).
+
+  v1.6 — 2026-09-21
+    Trois correctifs/ajouts demandés après usage réel : (1) les équipes de
+    l'étape 3 sont désormais enregistrées immédiatement à chaque formation/
+    modification (au hasard, équilibrage, variation, sélection manuelle,
+    dissolution) — avant, elles n'étaient sauvegardées qu'en cliquant
+    "Générer toutes les confrontations possibles", donc perdues si on
+    s'arrêtait à l'étape 3. (2) Bouton "+ Rejouer cette confrontation" sur
+    chaque ligne de l'étape 4, pour ajouter un 2e/3e match entre les mêmes
+    équipes (utile notamment avec seulement 2 équipes constituées). (3) Les
+    scores restent modifiables même une fois enregistrés (au lieu d'être
+    verrouillés) — les modifier puis cliquer "Enregistrer les matchs" met à
+    jour le match existant, sans créer de doublon.
+
+  v1.5 — 2026-09-21
+    L'étape 4 regroupait les confrontations PAR PAIRE D'ÉQUIPES : si la même
+    paire avait joué plusieurs fois (ex. plusieurs matchs saisis via
+    "+ Match" sur la page principale), une seule ligne s'affichait sous le
+    bouton "Générer", les autres étant invisibles et donc impossibles à
+    compléter — alors que "Déjà enregistrés pour cette date" (au-dessus) les
+    listait bien toutes. Corrigé : chaque confrontation réellement
+    enregistrée a maintenant sa propre ligne. Un match sans score reste
+    modifiable ici (marqué "Déjà enregistré — score à compléter") au lieu
+    d'être verrouillé comme un match déjà noté ; l'enregistrement complète
+    le score sur ce match existant au lieu d'en créer un doublon.
+
+  v1.4 — 2026-09-21
+    Cause réelle du bug "la partie 4 ne se met pas à jour en changeant de
+    date" (rapporté juste après v1.3) : renderExistingMatches() plantait
+    (m.score[0] sur un score null) dès qu'une date avait un match enregistré
+    SANS score — ce qui interrompait silencieusement le reste de
+    onSessionChange() avant qu'il n'atteigne le rendu de l'étape 4, laissant
+    affichées les confrontations de la date précédente (ou plus rien, selon
+    l'historique de navigation). Corrigé : score manquant affiché comme
+    "score non saisi" au lieu de planter. Chaque étape de onSessionChange()
+    est en plus désormais isolée (try/catch) pour qu'une erreur dans l'une
+    n'empêche plus les autres de se mettre à jour.
+
+  v1.3 — 2026-09-21
+    (1) L'étape 4 "Confrontations" prend maintenant en compte les matchs
+    enregistrés directement depuis l'onglet "Matchs de la séance" de la page
+    principale (bouton "+ Match"), sans être passés par l'étape 3 "Équipes"
+    de cette page — leurs équipes sont reprises automatiquement (sans
+    doublon) pour que la confrontation apparaisse bien ici. (2) "Tout
+    réinitialiser" (étape 3) propose désormais, si des confrontations étaient
+    déjà enregistrées pour la date, de les supprimer aussi en même temps que
+    les équipes.
+
+  v1.2 — 2026-09-19
+    Bouton d'installation persistant "📲 Installer" dans le bandeau du haut
+    (même logique que le tracker principal v1.35).
+
+  v1.1 — 2026-09-17
+    Ajout de l'icône dans l'onglet du navigateur (favicon).
+
+  v1.0 — 2026-09-17
+    Début du suivi de version (comme le tracker principal). Appli unifiée :
+    barre de navigation partagée (Suivi / Inscription / Matchs / Bots),
+    installable en PWA. Mot de passe admin resynchronisé avec le tracker
+    (0350) et persistance de l'accès admin en localStorage (au lieu de
+    sessionStorage) pour tenir entre les pages et les relances de l'appli.
 -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Padel — Saisie des matchs</title>
+<title>Padel Mardi — Saisie des matchs</title>
 <!-- PWA : appli installable (icône unique, lancement plein écran) -->
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0d0f0e">
@@ -37,7 +264,7 @@
 <link rel="icon" href="icons/icon-512.png" type="image/png" sizes="512x512">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Padel">
+<meta name="apple-mobile-web-app-title" content="Padel Mardi">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
@@ -46,7 +273,7 @@
   :root {
     --bg: #0d0f0e; --surface: #131612; --surface2: #1a1e1b; --border: #2a2f2b;
     --accent: #b8f53c; --accent2: #3cffa0; --text: #e8ede9; --muted: #687068;
-    --danger: #ff4f4f; --orange: #ff8c1a; --yellow: #ffd166;
+    --danger: #ff4f4f; --orange: #ff8c1a; --nicolas: #ffd166;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: var(--bg); color: var(--text); font-family: 'DM Mono', monospace; font-size: 13px; min-height: 100vh; padding: 24px 16px 80px; }
@@ -194,7 +421,7 @@
   <header>
     <div>
       <h1>SAISIE DES MATCHS</h1>
-      <p id="app-subtitle">Padel — équipes &amp; résultats</p>
+      <p id="app-subtitle">Padel Mardi — équipes &amp; résultats</p>
     </div>
     <button class="admin-btn" id="lock-btn" onclick="toggleAdmin()">🔒 Admin</button>
   </header>
@@ -279,24 +506,28 @@
 (function () {
   /*CFG-DEFAULTS*/
   var DEFAULTS = {
-    groupName: 'Padel',
-    headerTitle: 'LE RDV PADEL',
-    sessionLabel: 'Séance de padel',
-    sessionWeekday: 2,
-    clubLabel: '',
-    bot: false,
-    adminPassword: '',
-    requireAdminPassword: true,
+    groupName: 'Padel Mardi',
+    headerTitle: 'LE RDV PADEL DU MARDI',
+    sessionLabel: 'Mardi au Padel',
+    sessionWeekday: 2,            // 0 = dimanche ... 6 = samedi (2 = mardi)
+    clubLabel: 'Country Club',
+    bot: true,                    // false : masque les onglets/liens de réservation automatique
+    adminPassword: '0350',
+    requireAdminPassword: false,
     collection: 'padel',
     docId: 'tracker',
-    storagePrefix: 'g2_'
+    firebase: {
+      apiKey: "AIzaSyD1GKvFGYwgyu7qxSSXlyMG06A0wHnHJoU",
+      authDomain: "padel-tracker-ecd0f.firebaseapp.com",
+      projectId: "padel-tracker-ecd0f",
+      storageBucket: "padel-tracker-ecd0f.firebasestorage.app",
+      messagingSenderId: "867319564709",
+      appId: "1:867319564709:web:760be2a8e25e07e263c04c"
+    }
   };
   /*END-CFG-DEFAULTS*/
   var user = window.PADEL_CONFIG;                 // ce que config.js a défini (undefined s'il n'a pas été chargé)
   var c = window.PADEL_CONFIG = Object.assign({}, DEFAULTS, user || {});
-  // Préfixe des clés du navigateur (localStorage) : évite toute interférence avec un autre
-  // site hébergé sur le même domaine (état admin, thème, onglet actif, rappel de sauvegarde...).
-  window.LSK = function (k) { return (window.PADEL_CONFIG.storagePrefix || '') + k; };
   var bad = [], miss = [];
   var f = c.firebase || {};
   ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'].forEach(function (k) {
@@ -349,7 +580,7 @@ const db = firebase.firestore();
     document.querySelectorAll('a[href="padel-bots.html"]').forEach(function (a) { a.remove(); });
   }
 })();
-const APP_VERSION = 'v1.3';
+const APP_VERSION = 'v1.24';
 const APP_VERSION_DATE = '2026-12-28';
 document.getElementById('app-version').textContent = APP_VERSION + ' — ' + APP_VERSION_DATE;
 const docRef = db.collection(CFG.collection).doc(CFG.docId);
@@ -362,7 +593,7 @@ let teams = [];               // [{ id, players: [a,b] }, ...]
 
 // Couleur de chaque équipe : même palette et même ordre que "Équipes
 // constituées" dans le tracker (TEAM_COLORS). Équipe reconnue par ses joueurs.
-const TEAM_COLORS = ['var(--accent)', 'var(--accent2)', 'var(--yellow)', '#7ab8ff', '#e08ce0', '#ff9f6e'];
+const TEAM_COLORS = ['var(--accent)', 'var(--accent2)', 'var(--nicolas)', '#7ab8ff', '#e08ce0', '#ff9f6e'];
 function teamPairKey(players) { return (players || []).map(p => String(p).trim()).sort().join('|'); }
 function teamColorOf(players) {
   const k = teamPairKey(players);
@@ -624,7 +855,7 @@ function noveltyByMatch(matches) {
 // ── Affichage des statistiques de confrontations : bouton 📊 (comme le mode
 // jour/nuit), préférence mémorisée sur l'appareil et partagée entre les pages
 // Suivi et Matchs. Visible par défaut.
-const STATS_PREF_KEY = LSK('padel-hide-stats');
+const STATS_PREF_KEY = 'padel-hide-stats';
 function applyStatsVisibility(forced) {
   let hidden = false;
   if (forced !== undefined) hidden = forced;
@@ -1080,7 +1311,7 @@ function formTeamsBalanced() {
 
 // Fenêtre "récente" pour éviter de remettre les mêmes duos : les 28 jours qui
 // précèdent la date de la séance + la séance elle-même (manches précédentes).
-const PARTNER_WEEKS_KEY = LSK('padel_partner_weeks');
+const PARTNER_WEEKS_KEY = 'padel_partner_weeks';
 const PARTNER_WEEKS_DEFAULT = 4, PARTNER_WEEKS_MAX = 12;
 function getPartnerWeeks() {
   let v = PARTNER_WEEKS_DEFAULT;
@@ -1589,7 +1820,7 @@ function saveAllMatches() {
 function toggleAdmin() {
   if (!document.body.classList.contains('locked')) {
     document.body.classList.add('locked');
-    localStorage.removeItem(LSK('padel-admin'));
+    localStorage.removeItem('padel-admin');
     const btn = document.getElementById('lock-btn');
     btn.textContent = '🔒 Admin'; btn.classList.remove('unlocked');
     updateNavAdmin();
@@ -1604,7 +1835,7 @@ function checkPassword() {
   const input = document.getElementById('admin-pwd-input').value;
   if (input === ADMIN_PWD) {
     document.body.classList.remove('locked');
-    localStorage.setItem(LSK('padel-admin'), '1');
+    localStorage.setItem('padel-admin', '1');
     document.getElementById('admin-modal').classList.remove('open');
     const btn = document.getElementById('lock-btn');
     btn.textContent = '🔓 Admin'; btn.classList.add('unlocked');
@@ -1615,7 +1846,7 @@ function checkPassword() {
 }
 function initAdmin() {
   document.body.classList.add('locked');
-  if (localStorage.getItem(LSK('padel-admin')) === '1') {
+  if (localStorage.getItem('padel-admin') === '1') {
     document.body.classList.remove('locked');
     const btn = document.getElementById('lock-btn');
     btn.textContent = '🔓 Admin'; btn.classList.add('unlocked');
@@ -1623,12 +1854,12 @@ function initAdmin() {
   updateNavAdmin();
 }
 function updateNavAdmin() {
-  const isAdmin = localStorage.getItem(LSK('padel-admin')) === '1';
+  const isAdmin = localStorage.getItem('padel-admin') === '1';
   document.querySelectorAll('.app-nav-admin').forEach(el => {
     if (!el.classList.contains('current')) el.classList.toggle('show', isAdmin);
   });
 }
-window.addEventListener('storage', (e) => { if (e.key === LSK('padel-admin')) updateNavAdmin(); });
+window.addEventListener('storage', (e) => { if (e.key === 'padel-admin') updateNavAdmin(); });
 
 let toastTimer;
 function toast(msg) {

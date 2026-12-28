@@ -2,33 +2,99 @@
 <html lang="fr">
 <head>
 <!--
-  Padel Inscription — version du kit « groupe 2 », indépendante du site d'origine.
-  Réglages du groupe : config.js.
+  PADEL INSCRIPTION — Historique des versions
+  ─────────────────────────────────────────
+  v1.14 — 2026-12-28
+    Barre du haut : bouton flèche "←" à gauche (toujours visible, même quand
+    la barre défile) pour revenir à la page Suivi sans fermer la fenêtre.
 
-  HISTORIQUE DES VERSIONS DE CE KIT
-  ─────────────────────────────────
-  v1.3 — 2026-12-28
-    Pages Inscription et Matchs : bouton flèche « ← » à gauche de la barre du haut pour revenir
-    à la page Suivi sans fermer la fenêtre (le tracker n'a pas changé).
+  v1.13 — 2026-12-24
+    Page configurable (second groupe indépendant) : base Firebase, nom du
+    groupe et lien vers les bots viennent de config.js. Sans config.js,
+    valeurs du groupe d'origine : aucun changement pour lui.
 
-  v1.2 — 2026-12-28
-    Équipes constituées : à côté de chaque équipe, ancienneté du duo (« Ensemble : il y a 3 sem. »)
-    et bilan (matchs joués ensemble, V / D / N, date du dernier match). Pages Matchs (saisie),
-    Suivi > Prochaine séance et Suivi > Matchs séance. Page Matchs : liste « Dernière fois
-    ensemble » sous le message de vérification des duos.
+  v1.12 — 2026-09-28
+    Prise en compte du blocage des inscriptions défini côté tracker (modale
+    "Modifier la séance", stylo en mode admin) : quand une séance est
+    marquée complète/bloquée, le bouton "Je m'inscris" est remplacé par un
+    message "🔒 Séance complète — inscriptions bloquées" pour les joueurs pas
+    encore inscrits ; ceux déjà inscrits conservent "Je me désinscris". Le
+    blocage est aussi vérifié dans la transaction Firestore elle-même, pas
+    seulement à l'affichage.
 
-  v1.1 — 2026-12-24
-    Message « Configuration incomplète » détaillé : adresse exacte où la page cherche config.js,
-    test direct du fichier (introuvable / erreur de syntaxe), clés trouvées et valeurs manquantes.
+  v1.11 — 2026-09-22
+    Le zoom des tuiles "Joueurs inscrits" (v1.10) ne fonctionnait qu'à la
+    souris (:hover n'existe pas sur écran tactile). Ajout d'un zoom au tap
+    pour mobile/tablette : un appui sur une tuile la zoome, un second appui
+    (sur la même tuile ou ailleurs) la remet à sa taille normale. Le survol
+    souris reste inchangé sur desktop. Même comportement que dans le tracker
+    principal (v1.50).
 
-  v1.0 — 2026-12-24
-    Version initiale, dérivée de padel-inscription v1.14 (site d'origine, 24/12/2026).
-    À partir d'ici, ce fichier évolue seul : ajouter ici une entrée par modification
-    et mettre à jour APP_VERSION et APP_VERSION_DATE plus bas.
+  v1.10 — 2026-09-22
+    Effet de zoom au survol sur les photos de "Joueurs inscrits" : la tuile
+    (72px) grossit à environ 1.6x au passage de la souris, passe au-dessus
+    des tuiles voisines avec une ombre portée, puis revient à sa taille
+    normale. Même comportement que dans le tracker principal (v1.49).
+
+  v1.9 — 2026-09-21
+    Nom sous les tuiles "Joueurs inscrits" : police remplacée par Bebas Neue
+    (au lieu de la police à chasse fixe du reste de la page), pour un rendu
+    identique au tracker principal (même police, majuscules, graisse).
+
+  v1.8 — 2026-09-21
+    Nom sous les tuiles "Joueurs inscrits" affiché en majuscules, comme sur
+    le tracker principal.
+
+  v1.7 — 2026-09-21
+    Nom sous les tuiles "Joueurs inscrits" agrandi à 16px (même taille que le
+    tracker principal, v1.47) — passe sur 2 lignes si besoin pour ne jamais
+    tronquer le nom, la police à chasse fixe de cette page étant plus large
+    que la Bebas Neue du tracker.
+
+  v1.6 — 2026-09-21
+    Nouvel ajustement sur les avatars (v1.5) : dans "Joueurs inscrits" par
+    séance, le nom du joueur sort de la tuile et s'affiche en dessous (au
+    lieu d'être en légende par-dessus la photo). L'avatar du bandeau du haut
+    ("Connecté : ...") passe du rond au carré.
+
+  v1.5 — 2026-09-21
+    Ajustement sur l'affichage des photos/avatars (v1.4) : dans "Joueurs
+    inscrits" par séance, la tuile carrée est maintenant intégralement
+    remplie par la photo (ou la couleur de repli), avec le nom du joueur en
+    légende par-dessus, en bas, sur fond dégradé — au lieu du petit rond
+    séparé sous le nom.
+
+  v1.4 — 2026-09-21
+    Chaque joueur peut ajouter/changer sa photo de profil ("📷 Changer ma
+    photo" dans le bandeau une fois connecté) — recadrée en carré et
+    compressée dans le navigateur avant envoi (le document Firebase partagé
+    avec toute l'appli a une limite de taille, donc les avatars restent
+    petits). Affichée sous le nom dans "Joueurs inscrits" de chaque
+    séance ; sans photo, un rond de couleur avec l'initiale du prénom sert
+    de repère visuel. Même logique reprise dans le tracker principal
+    (v1.43) pour les classements/podium (à côté du nom) et les séances
+    (sous le nom).
+
+  v1.3 — 2026-09-19
+    Bouton d'installation persistant "📲 Installer" dans le bandeau du haut
+    (même logique que le tracker principal v1.35).
+
+  v1.2 — 2026-09-18
+    Heure ajoutée à côté de la date de chaque séance (même logique que le
+    tracker principal v1.34) — déduite des réservations bot confirmées,
+    pas de l'heure de lancement réglée dans l'onglet Bots.
+
+  v1.1 — 2026-09-17
+    Ajout de l'icône dans l'onglet du navigateur (favicon).
+
+  v1.0 — 2026-09-17
+    Début du suivi de version (comme le tracker principal). Appli unifiée :
+    barre de navigation partagée (Suivi / Inscription / Matchs / Bots),
+    installable en PWA (manifest.json + service worker + icônes).
 -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Padel — Mon inscription</title>
+<title>Padel Mardi — Mon inscription</title>
 <!-- PWA : appli installable (icône unique, lancement plein écran) -->
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0d0f0e">
@@ -37,7 +103,7 @@
 <link rel="icon" href="icons/icon-512.png" type="image/png" sizes="512x512">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Padel">
+<meta name="apple-mobile-web-app-title" content="Padel Mardi">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
 <style>
@@ -168,7 +234,7 @@
 <span id="app-version" style="position:fixed;top:50px;right:10px;color:var(--muted);font-size:9px;letter-spacing:1px;z-index:50"></span>
 <div class="wrap">
   <header>
-    <h1 id="app-title">PADEL</h1>
+    <h1 id="app-title">PADEL MARDI</h1>
     <p>Inscription aux prochaines séances</p>
   </header>
 
@@ -218,24 +284,28 @@
 (function () {
   /*CFG-DEFAULTS*/
   var DEFAULTS = {
-    groupName: 'Padel',
-    headerTitle: 'LE RDV PADEL',
-    sessionLabel: 'Séance de padel',
-    sessionWeekday: 2,
-    clubLabel: '',
-    bot: false,
-    adminPassword: '',
-    requireAdminPassword: true,
+    groupName: 'Padel Mardi',
+    headerTitle: 'LE RDV PADEL DU MARDI',
+    sessionLabel: 'Mardi au Padel',
+    sessionWeekday: 2,            // 0 = dimanche ... 6 = samedi (2 = mardi)
+    clubLabel: 'Country Club',
+    bot: true,                    // false : masque les onglets/liens de réservation automatique
+    adminPassword: '0350',
+    requireAdminPassword: false,
     collection: 'padel',
     docId: 'tracker',
-    storagePrefix: 'g2_'
+    firebase: {
+      apiKey: "AIzaSyD1GKvFGYwgyu7qxSSXlyMG06A0wHnHJoU",
+      authDomain: "padel-tracker-ecd0f.firebaseapp.com",
+      projectId: "padel-tracker-ecd0f",
+      storageBucket: "padel-tracker-ecd0f.firebasestorage.app",
+      messagingSenderId: "867319564709",
+      appId: "1:867319564709:web:760be2a8e25e07e263c04c"
+    }
   };
   /*END-CFG-DEFAULTS*/
   var user = window.PADEL_CONFIG;                 // ce que config.js a défini (undefined s'il n'a pas été chargé)
   var c = window.PADEL_CONFIG = Object.assign({}, DEFAULTS, user || {});
-  // Préfixe des clés du navigateur (localStorage) : évite toute interférence avec un autre
-  // site hébergé sur le même domaine (état admin, thème, onglet actif, rappel de sauvegarde...).
-  window.LSK = function (k) { return (window.PADEL_CONFIG.storagePrefix || '') + k; };
   var bad = [], miss = [];
   var f = c.firebase || {};
   ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'].forEach(function (k) {
@@ -292,12 +362,12 @@ const docRef = doc(db, CFG.collection, CFG.docId);
     document.querySelectorAll('a[href="padel-bots.html"]').forEach(function (a) { a.remove(); });
   }
 })();
-const APP_VERSION = 'v1.3';
+const APP_VERSION = 'v1.14';
 const APP_VERSION_DATE = '2026-12-28';
 document.getElementById('app-version').textContent = APP_VERSION + ' — ' + APP_VERSION_DATE;
 
 let currentData = { players: [], sessions: [], bot_reservations: [], player_pins: {}, player_photos: {} };
-let currentPlayer = localStorage.getItem(LSK('padel_current_player')) || '';
+let currentPlayer = localStorage.getItem('padel_current_player') || '';
 
 // ── Utilitaires date (mêmes règles que le tracker principal) ───────────────
 function todayISO() {
@@ -460,7 +530,7 @@ async function doLogin() {
     }
 
     currentPlayer = name;
-    localStorage.setItem(LSK('padel_current_player'), name);
+    localStorage.setItem('padel_current_player', name);
     showMainScreen();
   } catch (e) {
     errEl.textContent = 'Erreur : ' + e.message;
@@ -472,7 +542,7 @@ async function doLogin() {
 
 function logout() {
   currentPlayer = '';
-  localStorage.removeItem(LSK('padel_current_player'));
+  localStorage.removeItem('padel_current_player');
   document.getElementById('login-pin').value = '';
   document.getElementById('main-screen').style.display = 'none';
   document.getElementById('login-screen').style.display = 'block';
@@ -671,11 +741,11 @@ window.removeMyAvatar = removeMyAvatar;
 // Affiche/masque les entrées de nav réservées à l'admin (Matchs, Bots) —
 // cette page n'a pas son propre accès admin, elle lit juste l'état partagé.
 function updateNavAdmin() {
-  const isAdmin = localStorage.getItem(LSK('padel-admin')) === '1';
+  const isAdmin = localStorage.getItem('padel-admin') === '1';
   document.querySelectorAll('.app-nav-admin').forEach(el => el.classList.toggle('show', isAdmin));
 }
 updateNavAdmin();
-window.addEventListener('storage', (e) => { if (e.key === LSK('padel-admin')) updateNavAdmin(); });
+window.addEventListener('storage', (e) => { if (e.key === 'padel-admin') updateNavAdmin(); });
 </script>
 
 <script>
