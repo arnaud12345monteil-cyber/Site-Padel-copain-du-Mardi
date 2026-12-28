@@ -1,10 +1,10 @@
-// Service worker de Trajet VE — enregistré avec la portée "./trajet-ve.html" :
-// il ne contrôle que cette page, jamais les autres sites du dépôt.
+// Service worker de Trajet VE — enregistré avec la portée "./trajet" : il ne contrôle que
+// trajet-ve.html et trajetve-*.html (Mes recharges), jamais les autres sites du dépôt.
 // Changer CACHE à chaque nouvelle version (même numéro que CHANGELOG dans trajet-ve.html).
-const CACHE = "trajetve-2.53";
+const CACHE = "trajetve-2.54";
 const PREFIX = "trajetve-";
 const SHELL = [
-  "./trajet-ve.html", "./trajetve.webmanifest",
+  "./trajet-ve.html", "./trajetve-recharges.html", "./trajetve.webmanifest",
   "./trajetve-icon-192.png", "./trajetve-icon-512.png", "./trajetve-icon-maskable-512.png",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"

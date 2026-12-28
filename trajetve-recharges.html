@@ -18,6 +18,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
 <meta name="theme-color" content="#1f4fd8">
+<link rel="manifest" href="trajetve.webmanifest">
+<meta name="theme-color" content="#1f4fd8">
 <link rel="icon" href="trajetve-icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="trajetve-icon-192.png">
 <style>
@@ -333,6 +335,7 @@ dialog .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 <script>
 "use strict";
 const CHANGELOG=[
+  {v:"1.11", d:"28/12/2026", c:["Fait partie de l'appli Trajet VE installée (même manifeste et même service worker) : plus de barre d'adresse en venant de la page trajets"]},
   {v:"1.10", d:"23/11/2026", c:["Sauvegarde complète : ajoute les données complètes reçues de la voiture et le journal du PC"]},
   {v:"1.9", d:"15/11/2026", c:["Ajout en série : plusieurs recharges identiques sur une période (jours de la semaine choisis ou tous les N jours), avec l'énergie en % de batterie, en puissance × durée ou en kWh ; passage par l'écran de vérification avant l'ajout"]},
   {v:"1.8", d:"13/11/2026", c:["Sauvegarde unique : l'export contient tout (recharges et abonnements, mais aussi réglages, favoris et historique de Trajet VE), au même format que le bouton « Sauvegarde » de Trajet VE"]},
@@ -1170,6 +1173,13 @@ $("resReplace").onclick=async()=>{
 };
 
 renderSettings(); render(); initSync();
+
+if("serviceWorker" in navigator && location.protocol==="https:"){
+  // portée « ./trajet » : trajet-ve.html et trajetve-*.html (même appli installée), aucun autre site du dépôt
+  navigator.serviceWorker.register("trajetve-sw.js",{scope:"./trajet"}).catch(()=>{});
+  // ancien enregistrement limité à trajet-ve.html (avant 2.54) : retiré
+  navigator.serviceWorker.getRegistrations().then(R=>R.forEach(r=>{ if(/\/trajet-ve\.html$/.test(r.scope)) r.unregister(); })).catch(()=>{});
+}
 </script>
 </body>
 </html>

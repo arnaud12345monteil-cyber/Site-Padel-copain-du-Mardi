@@ -975,6 +975,8 @@ body.app .car-card b{font:700 1.25rem var(--f-display)}
 "use strict";
 // ---------- Historique des versions (la plus récente en premier) ----------
 const CHANGELOG=[
+  {v:"2.54", d:"28/12/2026", c:[
+    "Appli installée : « Mes recharges » fait maintenant partie de l'appli (plus de barre d'adresse en changeant de page) ; nouvelle identité d'appli et portée « trajet… » pour ne plus être confondue avec l'appli padel du même dépôt"]},
   {v:"2.53", d:"28/12/2026", c:[
     "Consommation selon la température : tous les trajets comptent, y compris ceux faits quand le PC ne tournait pas (température extérieure Open-Meteo à l'heure et au lieu du départ quand la voiture n'a rien relevé) ; le détail dit combien de trajets viennent de chaque source et combien sont écartés",
     "Colonne « Temp. » dans tous les tableaux de trajets (* = température Open-Meteo, sinon relevée par la voiture)"]},
@@ -3595,7 +3597,12 @@ renderPrices();
 renderPrio();
 initSync();
 // ---------- Application installable (PWA) ----------
-if("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("trajetve-sw.js",{scope:"./trajet-ve.html"}).catch(()=>{});   // portée limitée à cette page : les autres sites du dépôt ne sont pas concernés
+if("serviceWorker" in navigator && location.protocol==="https:"){
+  // portée « ./trajet » : trajet-ve.html et trajetve-*.html (même appli installée), aucun autre site du dépôt
+  navigator.serviceWorker.register("trajetve-sw.js",{scope:"./trajet"}).catch(()=>{});
+  // ancien enregistrement limité à trajet-ve.html (avant 2.54) : retiré
+  navigator.serviceWorker.getRegistrations().then(R=>R.forEach(r=>{ if(/\/trajet-ve\.html$/.test(r.scope)) r.unregister(); })).catch(()=>{});
+}
 let installEvt=null;
 addEventListener("beforeinstallprompt",e=>{ e.preventDefault(); installEvt=e; $("installBtn").hidden=false; });
 $("installBtn").addEventListener("click",async()=>{ if(!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(()=>{}); installEvt=null; $("installBtn").hidden=true; });
