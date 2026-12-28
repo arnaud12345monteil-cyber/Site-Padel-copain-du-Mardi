@@ -2,6 +2,27 @@
 <!--
   PADEL TRACKER — Historique des versions
   ─────────────────────────────────────────
+  v1.85 — 2026-12-28
+    À côté de chaque équipe constituée, on lit maintenant son ancienneté
+    ("Ensemble : il y a 3 sem.", "jamais", "cette séance") et le bilan du
+    duo (matchs joués ensemble, V / D / N, date du dernier match). Même
+    règle que sur la page "Saisir des matchs" v1.23 : calcul sur tout
+    l'historique jusqu'à la date de la séance, scores saisis uniquement pour
+    le bilan, matchs programmés pour les équipes du jour ignorés. En orange
+    si le duo est dans la fenêtre "éviter les duos" réglée sur cette page.
+    Affiché dans "Prochaine séance" (bloc "Équipes constituées") et dans
+    "Matchs séance" (nouveau bloc "Équipes constituées" au-dessus des
+    matchs d'une date qui a des équipes enregistrées).
+
+  v1.84 — 2026-12-24
+    Page configurable pour pouvoir installer un second groupe, indépendant :
+    la base Firebase, le nom du groupe, le jour de séance, le libellé des
+    séances, le mot de passe admin et la présence du bot se lisent dans
+    config.js (fichier à côté de la page). Sans config.js, les valeurs par
+    défaut sont celles du groupe d'origine : rien ne change pour lui.
+    Sur une base Firebase vierge, la page crée elle-même le document vide au
+    premier lancement (sans quoi l'ajout du premier joueur échouait).
+
   v1.83 — 2026-12-22
     "Matchs séance" : le filtre par joueur accepte maintenant 2 joueurs. Un clic
     sélectionne / désélectionne un joueur ; au-delà de 2, le plus ancien choix
@@ -1059,7 +1080,16 @@
   .pair-matrix td.pc-sum { border-left: 1px solid var(--border); text-align: center; white-space: nowrap; font-size: 11px; font-weight: 700; padding: 7px 8px; min-width: 44px; color: var(--text); }
   .pair-matrix td.pc-sum.full { color: var(--accent); }
   /* Filtre par équipe au-dessus des matchs d'une date */
+  .tg-info { margin-left: auto; text-align: right; font-size: 10px; line-height: 1.35; color: var(--muted); }
+  .tg-info .tg-since.recent { color: var(--warn, #ffb347); }
+  .tg-info .tg-stats { margin-top: 1px; }
+  .tg-teams { margin: 0 0 10px; padding: 8px 12px; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; }
+  .tg-teams .tg-title { font-size: 9px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin-bottom: 6px; }
+  .tg-teams .tg-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 3px 0; }
+  .tg-teams .tg-row + .tg-row { border-top: 1px solid var(--border); }
+  .tg-teams .tg-names { font-family: 'Bebas Neue', sans-serif; font-size: 15px; letter-spacing: 0.5px; text-transform: uppercase; }
   .team-filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+  .no-bot [data-tab="tab-bot"], .no-bot [data-tab="tab-tasks"], .no-bot #tab-bot, .no-bot #tab-tasks, .no-bot #pc-status-badge { display: none !important; }
   .team-filter-chip { background: var(--surface2); border: 1px solid var(--border); color: var(--muted); font-family: 'Bebas Neue', sans-serif; text-transform: uppercase; font-size: 14px; letter-spacing: 0.5px; line-height: 1.2; padding: 4px 11px; border-radius: 14px; cursor: pointer; transition: color 0.15s, border-color 0.15s, background 0.15s; }
   .player-filter-bar { margin-bottom: 12px; }
   .pf-summary { font-size: 12px; color: var(--muted); line-height: 1.6; margin: -4px 0 10px; }
@@ -1180,7 +1210,7 @@
 <header>
   <div class="logo-area">
     <img src="icons/racket-logo.png" class="title-racket" alt="" aria-hidden="true">
-    <h1>LE RDV PADEL DU MARDI</h1>
+    <h1 id="app-title">LE RDV PADEL DU MARDI</h1>
     <img src="icons/racket-logo.png" class="title-racket" alt="" aria-hidden="true">
   </div>
 </header>
@@ -1609,25 +1639,88 @@
   </div>
 </div>
 
+<script src="config.js"></script>
 <script>
+/* ── Configuration du groupe ─────────────────────────────────────────────
+   Les valeurs propres à un groupe (base Firebase, nom, jour de séance, mot de
+   passe admin, présence du bot) se règlent dans config.js, pas ici. Sans
+   config.js, ce sont les valeurs ci-dessous qui s'appliquent.               */
+(function () {
+  /*CFG-DEFAULTS*/
+  var DEFAULTS = {
+    groupName: 'Padel Mardi',
+    headerTitle: 'LE RDV PADEL DU MARDI',
+    sessionLabel: 'Mardi au Padel',
+    sessionWeekday: 2,            // 0 = dimanche ... 6 = samedi (2 = mardi)
+    clubLabel: 'Country Club',
+    bot: true,                    // false : masque les onglets/liens de réservation automatique
+    adminPassword: '0350',
+    requireAdminPassword: false,
+    collection: 'padel',
+    docId: 'tracker',
+    firebase: {
+      apiKey: "AIzaSyD1GKvFGYwgyu7qxSSXlyMG06A0wHnHJoU",
+      authDomain: "padel-tracker-ecd0f.firebaseapp.com",
+      projectId: "padel-tracker-ecd0f",
+      storageBucket: "padel-tracker-ecd0f.firebasestorage.app",
+      messagingSenderId: "867319564709",
+      appId: "1:867319564709:web:760be2a8e25e07e263c04c"
+    }
+  };
+  /*END-CFG-DEFAULTS*/
+  var user = window.PADEL_CONFIG;                 // ce que config.js a défini (undefined s'il n'a pas été chargé)
+  var c = window.PADEL_CONFIG = Object.assign({}, DEFAULTS, user || {});
+  var bad = [], miss = [];
+  var f = c.firebase || {};
+  ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'].forEach(function (k) {
+    if (!f[k] || /A_REMPLIR/.test(String(f[k]))) miss.push('firebase.' + k);
+  });
+  if (miss.length) bad.push('la configuration Firebase (bloc "firebase")');
+  if (c.requireAdminPassword && (!c.adminPassword || c.adminPassword === 'CHANGE-MOI')) { bad.push('un mot de passe admin ("adminPassword")'); miss.push('adminPassword'); }
+  if (bad.length) {
+    window.__PADEL_CONFIG_ERROR = bad.join(' et ');
+    var url = new URL('config.js', location.href).href;
+    var box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#111;color:#eee;font:16px/1.5 sans-serif;padding:32px;overflow:auto';
+    box.innerHTML = '<h2 style="margin:0 0 12px">Configuration incompl\u00e8te</h2>'
+      + '<p>Ouvre le fichier <b>config.js</b> et renseigne : ' + window.__PADEL_CONFIG_ERROR + '.</p>'
+      + '<pre id="cfg-diag" style="white-space:pre-wrap;background:#1c1c1c;border:1px solid #333;border-radius:8px;padding:12px;font:13px/1.5 monospace;color:#ccc">Diagnostic en cours\u2026</pre>'
+      + '<p style="color:#999">Le guide d\u2019installation du kit explique o\u00f9 trouver ces valeurs.</p>';
+    document.body.appendChild(box);
+    var lines = [];
+    lines.push('Adresse attendue de config.js : ' + url);
+    lines.push(user ? 'config.js a \u00e9t\u00e9 charg\u00e9. Cl\u00e9s trouv\u00e9es : ' + Object.keys(user).join(', ') : 'config.js n\u2019a PAS \u00e9t\u00e9 pris en compte par la page (introuvable ou erreur dans le fichier).');
+    lines.push('Valeurs manquantes ou non remplies : ' + miss.join(', '));
+    var out = document.getElementById('cfg-diag');
+    out.textContent = lines.join('\n');
+    if (/^https?:/.test(location.protocol)) {
+      fetch(url + '?diag=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) { lines.push('Test direct du fichier : ERREUR HTTP ' + r.status + ' \u2192 le fichier n\u2019existe pas \u00e0 cette adresse. Il doit \u00eatre dans le m\u00eame dossier que cette page (attention aux majuscules).'); return; }
+        return r.text().then(function (t) {
+          lines.push('Test direct du fichier : trouv\u00e9 (' + t.length + ' caract\u00e8res).');
+          try { new Function(t); lines.push('Syntaxe du fichier : correcte.'); if (!user) lines.push('\u2192 Le fichier est bon sur le serveur mais pas utilis\u00e9 par la page : vide le cache du navigateur ou ajoute ?v=2 \u00e0 l\u2019adresse de la page.'); }
+          catch (e) { lines.push('Syntaxe du fichier : ERREUR \u2192 ' + e.message + ' (v\u00e9rifie les guillemets, les virgules et les accolades).'); }
+        });
+      }).catch(function (e) { lines.push('Test direct du fichier impossible : ' + e.message); })
+        .then(function () { out.textContent = lines.join('\n'); });
+    }
+  }
+})();
+</script>
+<script>
+const CFG = window.PADEL_CONFIG;
+if (window.__PADEL_CONFIG_ERROR) throw new Error('Configuration incomplète : ' + window.__PADEL_CONFIG_ERROR);
 const SEED_DATA = {
   matches: [],"players":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Olivier DUPOUY","Pascal Maury","David Longuet","Richard Deloge","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Yannick Brunel","Ivano","Geoffrey"],"sessions":[{"id":1780488378455,"date":"2026-06-09","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Yannick Brunel"],"spots":12},{"id":1779887311262,"date":"2026-06-02","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Pascal Maury","David Longuet","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Yannick Brunel","Ivano","Geoffrey"],"spots":12},{"id":148,"date":"2026-05-26","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","David Longuet","Richard Deloge","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Yannick Brunel"],"spots":12},{"id":147,"date":"2026-05-19","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","Richard Deloge","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Yannick Brunel","Olivier DUPOUY"]},{"id":146,"date":"2026-05-12","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Pascal Maury","David Longuet","Richard Deloge","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Olivier DUPOUY"]},{"id":145,"date":"2026-05-05","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic OLIVE","David Longuet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Olivier DUPOUY"]},{"id":144,"date":"2026-04-27","label":"Mardi au Padel","attendees":["Frederic Prieur","Frederic OLIVE","Pascal Maury","David Longuet","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma"]},{"id":143,"date":"2026-04-21","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Julien Trigalet","Nicolas Chidaine","Robert Roma"]},{"id":142,"date":"2026-04-14","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Pascal Maury","David Longuet","Richard Deloge","Thibault FIRMIN","Nicolas Chidaine","Robert Roma"]},{"id":141,"date":"2026-04-07","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Olivier DUPOUY"]},{"id":140,"date":"2026-03-31","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Olivier DUPOUY"]},{"id":138,"date":"2026-03-17","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","David Longuet","Richard Deloge","Nicolas Chidaine","Robert Roma"]},{"id":137,"date":"2026-03-10","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Pascal Maury","David Longuet","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine"]},{"id":136,"date":"2026-03-03","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic OLIVE","Pascal Maury","David Longuet","Richard Deloge","Robert Roma"]},{"id":135,"date":"2026-02-24","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic OLIVE","Pascal Maury","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Olivier DUPOUY"]},{"id":134,"date":"2026-02-17","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Pascal Maury","David Longuet","Julien Trigalet","Thibault FIRMIN","Robert Roma"]},{"id":133,"date":"2026-02-10","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Nicolas Chidaine","Olivier DUPOUY"]},{"id":132,"date":"2026-02-03","label":"Mardi au Padel","attendees":["Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Nicolas Chidaine"]},{"id":131,"date":"2026-01-27","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Nicolas Chidaine","Robert Roma"]},{"id":130,"date":"2026-01-20","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","David Longuet","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Olivier DUPOUY"]},{"id":129,"date":"2026-01-13","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Thomas Mikolasek","Pascal Maury","Richard Deloge","Thibault FIRMIN","Nicolas Chidaine","Robert Roma"]},{"id":127,"date":"2025-12-23","label":"Mardi au Padel","attendees":["Arnaud Monteil","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Julien Trigalet","Nicolas Chidaine","Robert Roma"]},{"id":126,"date":"2025-12-16","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic OLIVE","Pascal Maury","David Longuet","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma"]},{"id":125,"date":"2025-12-09","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma"]},{"id":128,"date":"2025-12-03","label":"Mardi au Padel","attendees":["Pascal Maury","David Longuet","Julien Trigalet","Thibault FIRMIN"]},{"id":124,"date":"2025-12-02","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma"]},{"id":123,"date":"2025-11-25","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Pascal Maury","David Longuet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma"]},{"id":122,"date":"2025-11-18","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic OLIVE","David Longuet","Richard Deloge","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma"]},{"id":121,"date":"2025-11-11","label":"Mardi au Padel","attendees":["Frederic Prieur","Frederic OLIVE","David Longuet","Thibault FIRMIN","Nicolas Chidaine","Olivier DUPOUY"]},{"id":120,"date":"2025-11-04","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Yannick Brunel"]},{"id":119,"date":"2025-10-28","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Julien Trigalet","Olivier DUPOUY"]},{"id":118,"date":"2025-10-21","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Yannick Brunel"]},{"id":117,"date":"2025-10-16","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Pascal Maury","David Longuet","Julien Trigalet","Nicolas Chidaine","Yannick Brunel","Olivier DUPOUY"]},{"id":116,"date":"2025-10-07","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","David Longuet","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Yannick Brunel","Olivier DUPOUY"]},{"id":115,"date":"2025-09-30","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Olivier DUPOUY"]},{"id":114,"date":"2025-09-23","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Olivier DUPOUY"]},{"id":113,"date":"2025-09-16","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Julien Trigalet","Thibault FIRMIN","Robert Roma","Olivier DUPOUY"]},{"id":112,"date":"2025-09-09","label":"Mardi au Padel","attendees":["Arnaud Monteil","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Nicolas Chidaine","Robert Roma","Olivier DUPOUY"]},{"id":111,"date":"2025-09-02","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","David Longuet","Richard Deloge","Nicolas Chidaine"]},{"id":110,"date":"2025-08-25","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","David Longuet","Richard Deloge","Olivier DUPOUY"]},{"id":109,"date":"2025-08-12","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Pascal Maury","Nicolas Chidaine"]},{"id":108,"date":"2025-08-05","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Pascal Maury","Thibault FIRMIN","Nicolas Chidaine"]},{"id":107,"date":"2025-07-29","label":"Mardi au Padel","attendees":["Frederic Prieur","Frederic OLIVE","Pascal Maury","David Longuet","Julien Trigalet","Olivier DUPOUY"]},{"id":106,"date":"2025-07-22","label":"Mardi au Padel","attendees":["Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Nicolas Chidaine"]},{"id":105,"date":"2025-07-15","label":"Mardi au Padel","attendees":["Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Julien Trigalet","Nicolas Chidaine","Olivier DUPOUY"]},{"id":104,"date":"2025-07-08","label":"Mardi au Padel","attendees":["Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Richard Deloge","Nicolas Chidaine","Olivier DUPOUY"]},{"id":103,"date":"2025-07-01","label":"Mardi au Padel","attendees":["Frederic OLIVE","Thomas Mikolasek","David Longuet","Olivier DUPOUY"]},{"id":102,"date":"2025-06-24","label":"Mardi au Padel","attendees":["Arnaud Monteil","Thomas Mikolasek","David Longuet","Richard Deloge","Julien Trigalet","Nicolas Chidaine","Olivier DUPOUY"]},{"id":101,"date":"2025-06-17","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Pascal Maury","David Longuet","Julien Trigalet","Nicolas Chidaine","Olivier DUPOUY"]},{"id":100,"date":"2025-06-10","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Thomas Mikolasek","Pascal Maury","David Longuet","Nicolas Chidaine","Olivier DUPOUY"]},{"id":139,"date":"2025-03-24","label":"Mardi au Padel","attendees":["Arnaud Monteil","Frederic Prieur","Frederic OLIVE","Thomas Mikolasek","Pascal Maury","David Longuet","Julien Trigalet","Thibault FIRMIN","Nicolas Chidaine","Robert Roma","Olivier DUPOUY"]}]};
 
 var state = { players: [], sessions: [], matches: [], deleted_sessions: [], bot_reservations: [], date_filters: {}, player_photos: {}, player_pins: {} };
-const APP_VERSION = 'v1.83';
-const APP_VERSION_DATE = '2026-12-22';
+const APP_VERSION = 'v1.85';
+const APP_VERSION_DATE = '2026-12-28';
   
 // ── Firebase ──────────────────────────────────────────────────────────────────
-firebase.initializeApp({
-  apiKey: "AIzaSyD1GKvFGYwgyu7qxSSXlyMG06A0wHnHJoU",
-  authDomain: "padel-tracker-ecd0f.firebaseapp.com",
-  projectId: "padel-tracker-ecd0f",
-  storageBucket: "padel-tracker-ecd0f.firebasestorage.app",
-  messagingSenderId: "867319564709",
-  appId: "1:867319564709:web:760be2a8e25e07e263c04c"
-});
+firebase.initializeApp(CFG.firebase);
 const db = firebase.firestore();
-const DOC_REF = db.collection("padel").doc("tracker");
+const DOC_REF = db.collection(CFG.collection).doc(CFG.docId);
 
 let _fbInitialized = false;
 
@@ -1664,6 +1757,20 @@ function pushToFirebase() {
 
 }
 
+// Premier lancement d'une nouvelle base : le document n'existe pas, et les
+// écritures par transaction (ajout de joueur, séance...) échouent sur un
+// document absent ("No document to update"). On le crée donc vide, dans une
+// transaction qui ne crée QUE s'il est toujours absent (jamais d'écrasement).
+// Jamais atteint par un groupe dont le document existe déjà.
+function ensureDocExists() {
+  db.runTransaction(tx => tx.get(DOC_REF).then(snap => {
+    if (!snap.exists) tx.set(DOC_REF, { players: [], sessions: [], matches: [] });
+  })).catch(e => {
+    console.error('Création du document impossible :', e);
+    toast('Base Firebase : création impossible. Vérifie les règles Firestore (guide, étape 2).');
+  });
+}
+
 function loadState() {
   state.players = [...SEED_DATA.players];
   state.sessions = SEED_DATA.sessions.map(s => ({ ...s, attendees: new Set(s.attendees) }));
@@ -1679,7 +1786,7 @@ function saveState() {
 
 function openModal() {
   const d = new Date();
-  const diff = (2 - d.getDay() + 7) % 7 || 7;
+  const diff = (CFG.sessionWeekday - d.getDay() + 7) % 7 || 7;
   d.setDate(d.getDate() + diff);
   document.getElementById('session-date').value = d.toISOString().split('T')[0];
 
@@ -1709,7 +1816,7 @@ function saveSession() {
   const checked = [...document.querySelectorAll('#players-checklist .player-check.checked')].map(d => d.dataset.player);
   if (checked.length === 0) { toast('Aucun joueur coché'); return; }
   const spots = parseInt(document.getElementById('session-spots').value) || 8;
-  const newSession = { id: Date.now(), date, label: 'Mardi au Padel', attendees: checked, spots };
+  const newSession = { id: Date.now(), date, label: CFG.sessionLabel, attendees: checked, spots };
 
   db.runTransaction(tx => tx.get(DOC_REF).then(snap => {
     const freshSessions = (snap.data() || {}).sessions || [];
@@ -2162,7 +2269,7 @@ function autoCreateSessionsFromBotReservations() {
       state.sessions.push({
         id: Date.now() + Math.floor(Math.random() * 1000),
         date: date,
-        label: 'Mardi au Padel',
+        label: CFG.sessionLabel,
         attendees: new Set(),
         spots: spots,
         courts: nbCourts,
@@ -2213,7 +2320,7 @@ function persistAutoCreatedSessions(courtsByDate) {
         freshSessions.push({
           id: Date.now() + Math.floor(Math.random() * 1000),
           date: date,
-          label: 'Mardi au Padel',
+          label: CFG.sessionLabel,
           attendees: [],
           spots: spots,
           courts: nbCourts,
@@ -2351,7 +2458,7 @@ function renderNextSession() {
     .sort((a, b) => new Date(a.date) - new Date(b.date));
 
   if (allUpcoming.length === 0) {
-    container.innerHTML = '<div style="color:var(--muted);font-size:12px;padding:16px 0">Aucune séance à venir pour le moment — elle apparaîtra ici dès qu\'une réservation sera confirmée.</div>';
+    container.innerHTML = '<div style="color:var(--muted);font-size:12px;padding:16px 0">Aucune séance à venir pour le moment — ' + (CFG.bot === false ? 'l\'admin peut en créer une depuis l\'onglet Actions.' : 'elle apparaîtra ici dès qu\'une réservation sera confirmée.') + '</div>';
     allContainer.innerHTML = '';
     toggleBtn.style.display = 'none';
     return;
@@ -2477,6 +2584,77 @@ function teamsForDate(date) {
 }
 
 const TEAM_COLORS = ['var(--accent)', 'var(--accent2)', 'var(--nicolas)', '#7ab8ff', '#e08ce0', '#ff9f6e'];
+
+// ── Ancienneté et bilan d'un duo (équipes constituées) ──────────────────────
+// Même règle que la page "Saisir des matchs" : on regarde tout l'historique
+// jusqu'à la date de la séance. Le bilan (matchs, V, D, N) ne compte que les
+// matchs avec un score. Les matchs du jour qui opposent deux équipes actuelles
+// sont le programme de ces équipes, pas un partenariat antérieur : ignorés.
+function tgWeeks() {
+  try {
+    const n = parseInt(localStorage.getItem('padel_partner_weeks'), 10);
+    return (n >= 0 && n <= 12) ? n : 4;
+  } catch (e) { return 4; }
+}
+const tgKey = (a, b) => [String(a).trim(), String(b).trim()].sort().join('||');
+function tgIso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function tgTeamInfo(date, teamsArr) {
+  const out = teamsArr.map(t => (t && t.length === 2) ? { key: tgKey(t[0], t[1]), n: 0, w: 0, l: 0, d: 0, last: null } : null);
+  if (!date || !out.some(Boolean)) return out.map(() => null);
+  const byKey = new Map();
+  out.forEach(o => { if (o) byKey.set(o.key, o); });
+  const sideKey = t => { const u = [...new Set((t || []).map(p => String(p).trim()))]; return u.length === 2 ? tgKey(u[0], u[1]) : null; };
+  (state.matches || []).forEach(m => {
+    if (!m.sessionDate || m.sessionDate > date) return;
+    const k1 = sideKey(m.team1), k2 = sideKey(m.team2);
+    const scored = Array.isArray(m.score);
+    if (m.sessionDate === date) {
+      if (k1 && k2 && byKey.has(k1) && byKey.has(k2)) return;   // programme des équipes actuelles
+    } else if (!scored) {
+      return;                                                   // match prévu mais jamais joué
+    }
+    const a = scored ? Number(m.score[0]) : NaN, b = scored ? Number(m.score[1]) : NaN;
+    [[k1, a, b], [k2, b, a]].forEach(([k, f, g]) => {
+      const o = k && byKey.get(k);
+      if (!o) return;
+      if (!o.last || o.last < m.sessionDate) o.last = m.sessionDate;
+      if (isNaN(f) || isNaN(g)) return;
+      o.n++;
+      if (f > g) o.w++; else if (f < g) o.l++; else o.d++;
+    });
+  });
+  const weeks = tgWeeks();
+  return out.map(o => {
+    if (!o) return null;
+    let days = null;
+    if (o.last) days = Math.round((new Date(date + 'T12:00:00') - new Date(o.last + 'T12:00:00')) / 86400000);
+    const since = days === null ? 'Ensemble : jamais' : days <= 0 ? 'Ensemble : cette séance' : 'Ensemble : il y a ' + Math.ceil(days / 7) + ' sem.';
+    let stats = '';
+    if (o.n) {
+      const parts = [o.n + (o.n > 1 ? ' matchs' : ' match') + ' ensemble', o.w + ' V', o.l + ' D'];
+      if (o.d) parts.push(o.d + ' N');
+      if (o.last) parts.push(o.last === date ? 'dernier : cette séance' : 'dernier le ' + o.last.slice(8, 10) + '/' + o.last.slice(5, 7) + '/' + o.last.slice(2, 4));
+      stats = parts.join(' · ');
+    }
+    return { since, stats, recent: weeks > 0 && days !== null && Math.ceil(Math.max(days, 0) / 7) <= weeks };
+  });
+}
+function tgInfoHtml(info) {
+  if (!info) return '';
+  return '<div class="tg-info"><div class="tg-since' + (info.recent ? ' recent' : '') + '">' + escHtml(info.since) + '</div>'
+    + (info.stats ? '<div class="tg-stats">' + escHtml(info.stats) + '</div>' : '') + '</div>';
+}
+// Bloc "Équipes constituées" de l'onglet "Matchs séance" (dates qui ont des équipes enregistrées).
+function tgTeamsBlockHtml(date) {
+  const teams = teamsForDate(date);
+  if (!teams.length) return '';
+  let infos = teams.map(() => null);
+  try { infos = tgTeamInfo(date, teams); } catch (e) { console.error('tgTeamInfo:', e); }
+  return '<div class="tg-teams"><div class="tg-title">Équipe' + (teams.length > 1 ? 's' : '') + ' constituée' + (teams.length > 1 ? 's' : '') + '</div>'
+    + teams.map((t, i) => '<div class="tg-row"><span class="tg-names" style="color:' + TEAM_COLORS[i % TEAM_COLORS.length] + '">'
+        + t.map(p => escHtml(shortName(p))).join(' + ') + '</span>' + tgInfoHtml(infos[i]) + '</div>').join('')
+    + '</div>';
+}
 
 // Couleur de chaque équipe constituée d'une date (même rang que dans la liste
 // "Équipes constituées"), indexée par matchTeamKey(joueurs). Une paire absente
@@ -2690,6 +2868,8 @@ function teamsBlockHtml(date) {
   // Le bouton ajoute en dessous la liste des matchs de la séance.
   const multi = teams.length > 1;
   const withMatches = !!_teamsMatchView[date];
+  let tgInfos = teams.map(() => null);
+  try { tgInfos = tgTeamInfo(date, teams); } catch (e) { console.error('tgTeamInfo:', e); }
   return '<div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);width:100%">'
     + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">'
     +   '<div style="font-size:9px;color:var(--muted);letter-spacing:2px;text-transform:uppercase">Équipe' + (multi ? 's' : '') + ' constituée' + (multi ? 's' : '') + '</div>'
@@ -2699,11 +2879,12 @@ function teamsBlockHtml(date) {
     + '<div style="display:flex;flex-direction:column;gap:6px">'
     +   teams.map((team, i) => {
           const color = TEAM_COLORS[i % TEAM_COLORS.length];
-          return '<div style="display:flex;align-items:center;gap:8px">'
+          return '<div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px">'
             + '<span style="font-size:10px;color:var(--muted);min-width:14px">' + (i + 1) + '</span>'
             + '<span style="display:inline-flex;gap:4px;flex-wrap:wrap">'
             +   team.map(p => '<span class="ns-chip" style="color:' + color + '">' + shortName(p) + '</span>').join('')
             + '</span>'
+            + tgInfoHtml(tgInfos[i])
             + '</div>';
         }).join('')
     + '</div>'
@@ -2731,7 +2912,7 @@ function renderSessionCard(next, idx) {
       + '<div style="display:flex;gap:12px;flex-wrap:wrap">'
       +   courts.map(c =>
             '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:8px 20px;text-align:center">'
-            + '<div style="font-family:\'Bebas Neue\',sans-serif;font-size:26px;line-height:1;color:#ff8c1a;letter-spacing:1px">🎾 Country Club Terrain ' + c.numero + '</div>'
+            + '<div style="font-family:\'Bebas Neue\',sans-serif;font-size:26px;line-height:1;color:#ff8c1a;letter-spacing:1px">🎾 ' + (CFG.clubLabel ? CFG.clubLabel + ' ' : '') + 'Terrain ' + c.numero + '</div>'
             + (c.email ? '<div style="font-size:9px;color:var(--muted);margin-top:3px">' + c.email + '</div>' : '')
             + '</div>'
           ).join('')
@@ -4443,9 +4624,9 @@ function matchesBlockHtml(date, matchesOfDate) {
     .map(x => matchCard(x.m, false, x.num))
     .join('');
   if (!cards && (activeKey || _matchPlayerFilter.length)) {
-    return bar + '<div style="color:var(--muted);font-size:12px;padding:8px 0">Aucun match ne correspond au filtre.</div>';
+    return tgTeamsBlockHtml(date) + bar + '<div style="color:var(--muted);font-size:12px;padding:8px 0">Aucun match ne correspond au filtre.</div>';
   }
-  return bar + '<div class="matches-grid">' + cards + '</div>';
+  return tgTeamsBlockHtml(date) + bar + '<div class="matches-grid">' + cards + '</div>';
 }
 
 function setMatchTeamFilter(date, teamIdx) {
@@ -4832,7 +5013,7 @@ function computeJourneeNumber(fromDate, toDate) {
   // Aligne sur le premier mardi à partir de la date de départ (au cas où ce ne
   // serait pas déjà un mardi), qui devient la journée 1.
   let d = new Date(fromDate + 'T12:00:00');
-  while (d.getDay() !== 2) d.setDate(d.getDate() + 1); // 2 = mardi
+  while (d.getDay() !== CFG.sessionWeekday) d.setDate(d.getDate() + 1); // jour de séance (config)
   const end = toDate ? new Date(toDate + 'T12:00:00') : new Date();
   if (d > end) return null;
   let n = 0;
@@ -4963,7 +5144,7 @@ function renderEvolutionChart(canvasId, weighted) {
   // "s'étire" au fil des saisies : la largeur totale représente la saison entière.
   const allJourneeDates = [];
   let d = new Date(fromDate + 'T12:00:00');
-  while (d.getDay() !== 2) d.setDate(d.getDate() + 1); // aligne sur le premier mardi
+  while (d.getDay() !== CFG.sessionWeekday) d.setDate(d.getDate() + 1); // aligne sur le premier jour de séance
   const endBoundary = toDate ? new Date(toDate + 'T12:00:00') : new Date(todayStr + 'T12:00:00');
   while (d <= endBoundary) {
     const iso = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
@@ -5053,7 +5234,7 @@ function deletePlayer(playerName) {
 // ── Admin password ────────────────────────────────────────────────────────────
 // Change 'padel2025' to whatever password you want
 const ADMIN_HASH = '7f1a2b9c3e4d5f6a8b0c1d2e3f4a5b6c'; // placeholder — replaced below
-const ADMIN_PWD  = '0350'; // <-- change this to your password
+const ADMIN_PWD  = CFG.adminPassword; // défini dans config.js
 
 // ── Onglets ──────────────────────────────────────────────────────────────
 function switchTab(tabId) {
@@ -5342,6 +5523,15 @@ function updateNavAdmin() {
 }
 window.addEventListener('storage', (e) => { if (e.key === 'padel-admin') updateNavAdmin(); });
 
+(function applyGroupConfig() {
+  document.title = CFG.groupName + ' — Suivi Présences';
+  var mt = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (mt) mt.setAttribute('content', CFG.groupName);
+  var h1 = document.getElementById('app-title'); if (h1) h1.textContent = CFG.headerTitle;
+  if (CFG.bot === false) {
+    document.body.classList.add('no-bot');
+    document.querySelectorAll('a[href="padel-bots.html"]').forEach(function (a) { a.remove(); });
+  }
+})();
 restoreTheme();
 loadState(); initAdmin(); restoreDateFilters(); render(); checkBackupReminder(); restoreActiveTab();
 document.getElementById('app-version').textContent = APP_VERSION + ' — ' + APP_VERSION_DATE;
@@ -5383,6 +5573,7 @@ DOC_REF.onSnapshot(function(snap) {
     // premier affichage instantané) — et écrasait silencieusement la vraie
     // base avec cet instantané ancien.
     _fbInitialized = true;
+    ensureDocExists();
     pushToFirebase();
   }
 }, function(err) {
