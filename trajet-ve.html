@@ -975,6 +975,9 @@ body.app .car-card b{font:700 1.25rem var(--f-display)}
 "use strict";
 // ---------- Historique des versions (la plus récente en premier) ----------
 const CHANGELOG=[
+  {v:"2.53", d:"28/12/2026", c:[
+    "Consommation selon la température : tous les trajets comptent, y compris ceux faits quand le PC ne tournait pas (température extérieure Open-Meteo à l'heure et au lieu du départ quand la voiture n'a rien relevé) ; le détail dit combien de trajets viennent de chaque source et combien sont écartés",
+    "Colonne « Temp. » dans tous les tableaux de trajets (* = température Open-Meteo, sinon relevée par la voiture)"]},
   {v:"2.52", d:"27/12/2026", c:[
     "Carte : bouton « Mes trajets sur la carte » avec période (7 j, 30 j, 3 mois, tout, ou « depuis le … jusqu'au … ») ; dates gardées d'une visite à l'autre",
     "Sauvegarde JSON : les trajets officiels contiennent aussi l'arrivée reconstituée et sa source"]},
@@ -3025,6 +3028,63 @@ async function withFixedEnds(T){
   if(!T.some(t=>t.src==="officiel")) return T;
   try{ const A=await allTripsFixed(), m=new Map(A.map(x=>[x.t,x])); return T.map(t=>m.has(t.t)?{...t,...m.get(t.t)}:t); }catch(e){ return T; }
 }
+// ---------- Température de chaque trajet ----------
+// 1) celle relevée par la voiture pendant le trajet (points / états enregistrés quand le PC tournait),
+// 2) sinon la température extérieure Open-Meteo à l'heure et au lieu du départ (cache local par mois).
+const OM_CELL=p=>`${(Math.round(p.lat*4)/4).toFixed(2)},${(Math.round(p.lon*4)/4).toFixed(2)}`;
+const omMem=new Map();
+async function omMonth(cell,ym){
+  const k=`om2:${cell}:${ym}`; if(omMem.has(k)) return omMem.get(k);
+  const now=new Date(), cur=ym===`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
+  const c=lsGet(k,cur?3*3600e3:3650*86400e3); if(c){ omMem.set(k,c); return c; }
+  const [la,lo]=cell.split(","), y=+ym.slice(0,4), m=+ym.slice(5,7);
+  const a=`${ym}-01`, last=new Date(y,m,0).getDate(), today=isoDay(now), b0=`${ym}-${String(last).padStart(2,"0")}`, b=b0>today?today:b0;
+  // l'archive a quelques jours de retard : les 80 derniers jours viennent de l'API prévisions (jusqu'à 92 jours en arrière)
+  const recent=(Date.now()-new Date(a+"T00:00"))<80*86400e3;
+  const url=`https://${recent?"api.open-meteo.com/v1/forecast":"archive-api.open-meteo.com/v1/archive"}?latitude=${la}&longitude=${lo}&hourly=temperature_2m&start_date=${a}&end_date=${b}&timeformat=unixtime`;
+  const p=(async()=>{ try{ const r=await fetch(url); if(!r.ok) throw 0; const j=await r.json();
+      const v={t:j.hourly?.time||[],v:j.hourly?.temperature_2m||[]}; lsSet(k,v); return v; }catch(e){ return null; } })();
+  omMem.set(k,p); const v=await p; omMem.set(k,v); return v;
+}
+async function tempsFor(T){
+  const out=new Map(); if(!T.length) return out;
+  const ms=T.map(t=>+carDate(t.t)).filter(Boolean); if(!ms.length) return out;
+  // relevés de la voiture sur la période des trajets
+  let car=[];
+  try{
+    const id=firebase.firestore.FieldPath.documentId(), d0=isoDay(new Date(Math.min(...ms)-86400e3)), d1=isoDay(new Date(Math.max(...ms)+86400e3));
+    const jr=await carColl("jours").where(id,">=",d0).where(id,"<=",d1).get();
+    jr.docs.forEach(d=>{ const x=d.data(); [...(x.points||[]),...(x.etats||[])].forEach(p=>{ const t=+carDate(p.t); if(t&&p.temp!=null&&isFinite(+p.temp)) car.push([t,+p.temp]); }); });
+    car.sort((a,b)=>a[0]-b[0]);
+  }catch(e){}
+  // lieu par défaut pour les trajets sans position (reconstitués par psacc) : le lieu de départ le plus fréquent
+  const cnt={}; T.forEach(t=>{ if(t.depart){ const c=OM_CELL(t.depart); cnt[c]=(cnt[c]||0)+1; } });
+  let home=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0];
+  if(!home && lastCarBase?.lat!=null) home=OM_CELL({lat:lastCarBase.lat,lon:lastCarBase.lon});
+  const need=new Set();
+  for(const t of T){
+    const a=+carDate(t.t); if(!a) continue; const b=a+(+t.duration||0)*1000;
+    const v=car.filter(([x])=>x>=a-900e3&&x<=b+900e3).map(x=>x[1]);
+    if(v.length){ out.set(t.t,{temp:v.reduce((s,x)=>s+x,0)/v.length,src:"voiture"}); continue; }
+    const cell=t.depart?OM_CELL(t.depart):home; if(!cell) continue;
+    const dd=new Date(a), ym=`${dd.getFullYear()}-${String(dd.getMonth()+1).padStart(2,"0")}`;
+    need.add(cell+"|"+ym); t._om=[cell,ym,a,b];
+  }
+  const got={}; await Promise.all([...need].map(async k=>{ const [c,ym]=k.split("|"); got[k]=await omMonth(c,ym); }));
+  for(const t of T){ if(!t._om || out.has(t.t)) { delete t._om; continue; }
+    const [c,ym,a,b]=t._om; delete t._om; const M=got[c+"|"+ym]; if(!M||!M.t.length) continue;
+    const v=[]; M.t.forEach((x,i)=>{ const ms=x*1000; if(ms>=a-1800e3&&ms<=b+1800e3&&M.v[i]!=null) v.push(M.v[i]); });
+    if(!v.length){ let bi=-1,bd=Infinity; M.t.forEach((x,i)=>{ const d=Math.abs(x*1000-a); if(d<bd&&M.v[i]!=null){bd=d;bi=i;} }); if(bi>=0&&bd<3*3600e3) v.push(M.v[bi]); }
+    if(v.length) out.set(t.t,{temp:v.reduce((s,x)=>s+x,0)/v.length,src:"meteo"});
+  }
+  return out;
+}
+// arrivées reconstituées + température : à utiliser avant tripRows
+async function enrichTrips(T){
+  T=await withFixedEnds(T);
+  try{ const m=await tempsFor(T); T=T.map(t=>m.has(t.t)?{...t,temp:m.get(t.t).temp,tempSrc:m.get(t.t).src}:t); }catch(e){}
+  return T;
+}
 const tripLink=t=>{
   if(!t.depart) return "—";
   const a=t.depart, b=t.arrivee;
@@ -3064,7 +3124,7 @@ function tripsOnMap(T,label){
   return {ok:ok.length, only:only.length};
 }
 const tripsMapNote=T=>{ const n=T.filter(t=>t.depart).length; return n?`<button type="button" class="swap" data-tmap="1">voir ${n>1?"ces "+n+" trajets":"ce trajet"} sur la carte</button> <span class="note">(lignes à vol d'oiseau départ → arrivée ; points orange : lieux de départ et d'arrivée, plus gros = plus fréquents)</span>`:""; };
-const tripRows=T=>`<div class="car-tbl"><table><thead><tr><th>Départ</th><th>Distance</th><th>Durée</th><th>Batterie</th><th>Vitesse moy.</th><th>Énergie</th><th>Conso</th><th>Dénivelé</th><th>Trajet</th></tr></thead><tbody>${T.map(t=>`<tr><td>${fmtDT(carDate(t.t))}${t.src==="officiel"?' <span class="offb" title="Historique officiel MyPeugeot (Stellantis)">MyPeugeot</span>':""}</td><td>${t.distance!=null?n1(t.distance)+" km":"—"}</td><td>${t.duration!=null?fmtH(t.duration):"—"}</td><td>${t.socDebut!=null?Math.round(t.socDebut)+" → "+Math.round(t.socFin??t.socDebut)+" %":"—"}</td><td>${t.speed_average!=null?Math.round(t.speed_average)+" km/h":"—"}</td><td>${t.consumption!=null?n1(t.consumption)+" kWh":"—"}</td><td>${t.consumption_km!=null?n1(t.consumption_km)+" kWh/100":"—"}</td><td>${t.altitude_diff!=null?Math.round(t.altitude_diff)+" m":"—"}</td><td>${tripLink(t)}</td></tr>`).join("")}</tbody></table></div>`;
+const tripRows=T=>`<div class="car-tbl"><table><thead><tr><th>Départ</th><th>Distance</th><th>Durée</th><th>Batterie</th><th>Temp.</th><th>Vitesse moy.</th><th>Énergie</th><th>Conso</th><th>Dénivelé</th><th>Trajet</th></tr></thead><tbody>${T.map(t=>`<tr><td>${fmtDT(carDate(t.t))}${t.src==="officiel"?' <span class="offb" title="Historique officiel MyPeugeot (Stellantis)">MyPeugeot</span>':""}</td><td>${t.distance!=null?n1(t.distance)+" km":"—"}</td><td>${t.duration!=null?fmtH(t.duration):"—"}</td><td>${t.socDebut!=null?Math.round(t.socDebut)+" → "+Math.round(t.socFin??t.socDebut)+" %":"—"}</td><td>${t.temp!=null?`<span title="${t.tempSrc==="voiture"?"relevée par la voiture pendant le trajet":"température extérieure Open-Meteo au départ"}">${Math.round(t.temp)} °C${t.tempSrc==="meteo"?"*":""}</span>`:"—"}</td><td>${t.speed_average!=null?Math.round(t.speed_average)+" km/h":"—"}</td><td>${t.consumption!=null?n1(t.consumption)+" kWh":"—"}</td><td>${t.consumption_km!=null?n1(t.consumption_km)+" kWh/100":"—"}</td><td>${t.altitude_diff!=null?Math.round(t.altitude_diff)+" m":"—"}</td><td>${tripLink(t)}</td></tr>`).join("")}</tbody></table></div>`;
 const chargeRows=C=>`<div class="car-tbl"><table><thead><tr><th>Début</th><th>Durée</th><th>Batterie</th><th>Énergie</th><th>Coût</th></tr></thead><tbody>${C.map(c=>`<tr><td>${fmtDT(carDate(c.t))}</td><td>${c.duration_min!=null?fmtH(c.duration_min*60):"en cours"}</td><td>${c.start_level!=null?c.start_level+" → "+(c.end_level??"…")+" %":"—"}</td><td>${c.kw!=null?n1(c.kw)+" kWh":"—"}</td><td>${c.price!=null?fmtEur(+c.price):"—"}</td></tr>`).join("")}</tbody></table></div>`;
 // Jour vide : explique pourquoi (PC arrêté, psa_car_controller arrêté, ou voiture garée qui n'envoie rien)
 async function histWhyEmpty(day){
@@ -3089,7 +3149,7 @@ async function loadHistDay(){
     const BR=br.docs.map(x=>x.data()).sort((a,b)=>a.ts-b.ts);
     const D=dd.exists?dd.data():{}, pts=(D.points||[]).slice().sort((a,b)=>a.t<b.t?-1:1);
     const etMap=new Map(); (D.etats||[]).forEach(x=>etMap.set(x.t,{...(etMap.get(x.t)||{}),...x})); const et=[...etMap.values()].sort((a,b)=>a.t<b.t?-1:1);
-    const T=(await withFixedEnds(dedupeTrips(tr.docs.map(x=>x.data())))).sort((a,b)=>a.t<b.t?-1:1), C=ch.docs.map(x=>x.data()).sort((a,b)=>a.t<b.t?-1:1);
+    const T=(await enrichTrips(dedupeTrips(tr.docs.map(x=>x.data())))).sort((a,b)=>a.t<b.t?-1:1), C=ch.docs.map(x=>x.data()).sort((a,b)=>a.t<b.t?-1:1);
     histDayData={day,pts,et,T};
     msg.textContent="";
     if(!pts.length && !et.length && !T.length && !C.length && !BR.length){ box.innerHTML=`<p class="empty">Aucune donnée enregistrée le ${new Date(day+"T12:00").toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})}.</p>${await histWhyEmpty(day)}`; return; }
@@ -3839,7 +3899,7 @@ async function tripsAllLoad(){
   if(!fb || !fb.auth.currentUser){ box.innerHTML='<p class="note status err">Connecte-toi pour voir tout l\'historique.</p>'; return; }
   b.disabled=true; box.innerHTML='<p class="note">Chargement…</p>';
   try{
-    const T=await allTripsFixed(true);
+    const T=await enrichTrips(await allTripsFixed(true));
     const km=T.reduce((a,t)=>a+(t.distance||0),0), off=T.filter(t=>t.src==="officiel").length;
     box.innerHTML=`<p class="note">${T.length} trajets · ${n1(km)} km${off?` · dont ${off} de l'historique officiel MyPeugeot`:""}${T.length?` · du ${fmtDT(carDate(T[T.length-1].t)).slice(0,5)} au ${fmtDT(carDate(T[0].t)).slice(0,5)}`:""}</p><p>${tripsMapNote(T)}</p>`+tripRows(T);
     box.querySelector("[data-tmap]")?.addEventListener("click",()=>tripsOnMap(T,"Tous les trajets"));
@@ -3860,7 +3920,7 @@ async function carMergeHist(r){
     const [tr,ch]=await Promise.all([carColl("trajets").orderBy("t","desc").limit(40).get(), carColl("recharges").orderBy("t","desc").limit(40).get()]);
     const key=v=>{ const d=carDate(v); return d?Math.round(+d/120000):null; };   // à 2 min près
     const merge=(list,docs,conv)=>{ const m=new Map(); (list||[]).forEach(x=>m.set(key(x.start_at),x)); docs.forEach(d=>{ const x=conv(d.data()); let k=key(x.start_at); if(k==null) return; k=[k,k-1,k+1].find(z=>m.has(z))??k; m.set(k,{...(m.get(k)||{}),...x}); }); return [...m.values()]; };
-    const trips=(await withFixedEnds(dedupeTrips(merge(r.trips,tr.docs,x=>({...x,start_at:x.t}))).map(x=>({...x,t:x.t||x.start_at})))).map(x=>({...x,start_at:x.start_at||x.t}));
+    const trips=(await enrichTrips(dedupeTrips(merge(r.trips,tr.docs,x=>({...x,start_at:x.t}))).map(x=>({...x,t:x.t||x.start_at})))).map(x=>({...x,start_at:x.start_at||x.t}));
     const chargings=merge(r.chargings,ch.docs,x=>({...x,start_at:x.t,stop_at:x.fin}));
     carRender({...r,trips,chargings,_merged:true});
   }catch(e){ console.error(e); const n=document.querySelector('#carBody [data-k="trajets"] .csec-b')||$("carBody"); n?.insertAdjacentHTML('afterbegin',`<p class="note status err">Historique enregistré illisible (${esc(e.code||e.message)}) : seuls les trajets en mémoire de psacc sont affichés.</p>`); }
@@ -4103,23 +4163,22 @@ async function loadConsoTemp(tries=0){
   if(!fb || !fb.auth.currentUser){ if(tries<20) setTimeout(()=>loadConsoTemp(tries+1),1500); else if($("cTemp")) $("cTemp").innerHTML='<p class="note">Connecte-toi pour calculer la consommation selon la température.</p>'; return; }
   if(cTempBusy) return; cTempBusy=true;
   try{
-    const since=new Date(Date.now()-180*86400000), sinceIso=isoDay(since), id=firebase.firestore.FieldPath.documentId();
-    const [tr,jr]=await Promise.all([carColl("trajets").where("jour",">=",sinceIso).get(), carColl("jours").where(id,">=",sinceIso).get()]);
-    const temps=[]; jr.docs.forEach(d=>{ const x=d.data(); [...(x.points||[]),...(x.etats||[])].forEach(p=>{ const t=+carDate(p.t); if(t&&p.temp!=null) temps.push([t,+p.temp]); }); });
-    temps.sort((a,b)=>a[0]-b[0]);
-    const tempAt=(a,b)=>{ const v=temps.filter(([t])=>t>=a-1800000&&t<=b+1800000).map(x=>x[1]); return v.length?v.reduce((s,x)=>s+x,0)/v.length:null; };
+    const since=new Date(Date.now()-180*86400000), sinceIso=isoDay(since);
+    const tr=await carColl("trajets").where("jour",">=",sinceIso).get();
     const BINS=[[-99,0,"< 0 °C"],[0,5,"0 à 5 °C"],[5,10,"5 à 10 °C"],[10,15,"10 à 15 °C"],[15,20,"15 à 20 °C"],[20,25,"20 à 25 °C"],[25,99,"> 25 °C"]];
     const acc=BINS.map(()=>({km:0,kwh:0,n:0}));
-    let used=0;
-    dedupeTrips(tr.docs.map(d=>d.data())).forEach(t=>{ const a=+carDate(t.t); if(!a||!(t.distance>=3)||t.consumption==null) return;
-      const T=tempAt(a,a+(t.duration||0)*1000); if(T==null) return;
-      const i=BINS.findIndex(([lo,hi])=>T>=lo&&T<hi); if(i<0) return; acc[i].km+=t.distance; acc[i].kwh+=t.consumption; acc[i].n++; used++; });
+    const all=dedupeTrips(tr.docs.map(d=>d.data())), T=all.filter(t=>+carDate(t.t) && t.distance>=3 && t.consumption!=null);
+    const tm=await tempsFor(T);
+    let used=0, nCar=0, nMet=0;
+    T.forEach(t=>{ const x=tm.get(t.t); if(!x) return;
+      const i=BINS.findIndex(([lo,hi])=>x.temp>=lo&&x.temp<hi); if(i<0) return; acc[i].km+=t.distance; acc[i].kwh+=t.consumption; acc[i].n++; used++; x.src==="voiture"?nCar++:nMet++; });
+    const skip=all.length-T.length, noT=T.length-used;
     const rows=BINS.map((b,i)=>({l:b[2],...acc[i],c:acc[i].km>0?acc[i].kwh/acc[i].km*100:null})).filter(x=>x.n);
     if(!rows.length){ cTempHtml=`<p class="note">Pas encore assez de trajets avec une température relevée (trajets de 3 km et plus, sur les 6 derniers mois). La courbe se remplira au fil des semaines.</p>`; }
     else{
       const mx=Math.max(...rows.map(x=>x.c)), ref=rows.filter(x=>x.km>=20).reduce((m,x)=>x.c<m?x.c:m,Infinity);
       cTempHtml=rows.map(x=>`<div class="ct-bar"><span>${x.l}</span><i style="width:${Math.round(x.c/mx*60)}%"></i><b>${n1(x.c)} kWh/100</b><span class="note">${x.n} trajet${x.n>1?"s":""} · ${Math.round(x.km)} km${isFinite(ref)&&x.km>=20&&x.c>ref*1.02?` · +${Math.round((x.c/ref-1)*100)} %`:""}</span></div>`).join("")
-        +`<p class="note">${used} trajets des 6 derniers mois, température moyenne relevée pendant chaque trajet. Les % comparent à la tranche la plus économe (au moins 20 km). C'est la consommation réelle, vitesses et dénivelés mélangés : à comparer avec les coefficients de saison du calcul (mi-saison +10 %, hiver +25 %).</p>`;
+        +`<p class="note">${used} trajets des 6 derniers mois (${nCar} avec la température relevée par la voiture, ${nMet} avec la température extérieure Open-Meteo au départ)${skip?` ; ${skip} écartés car de moins de 3 km ou sans énergie mesurée`:""}${noT?` ; ${noT} sans température trouvée`:""}. Les % comparent à la tranche la plus économe (au moins 20 km). C'est la consommation réelle, vitesses et dénivelés mélangés : à comparer avec les coefficients de saison du calcul (mi-saison +10 %, hiver +25 %).</p>`;
     }
   }catch(e){ cTempHtml=`<p class="note">Calcul impossible (${esc(e.code||e.message)}).</p>`; }
   cTempBusy=false;
