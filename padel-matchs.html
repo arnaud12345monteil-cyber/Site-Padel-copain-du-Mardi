@@ -4,6 +4,21 @@
 <!--
   PADEL MATCHS — Historique des versions
   ─────────────────────────────────────────
+  v1.23 — 2026-12-28
+    - Sous "Ensemble : il y a N sem." de chaque équipe, une 2e ligne donne le
+      bilan du duo : nombre de matchs joués ensemble, victoires / défaites
+      (/ nuls) et date du dernier match ensemble. Seuls les matchs avec un
+      score comptent ; rien ne s'affiche si le duo n'a jamais joué.
+    - Sous le message de vérification des duos, nouvelle liste "Dernière
+      fois ensemble" : un duo par ligne, du plus récent au plus ancien, avec
+      l'ancienneté en semaines ("jamais" en fin de liste). Elle reste
+      affichée même quand le réglage de semaines est à 0.
+
+  v1.22 — 2026-12-24
+    Page configurable (second groupe indépendant) : base Firebase, nom du
+    groupe, mot de passe admin et lien vers les bots viennent de config.js.
+    Sans config.js, valeurs du groupe d'origine : aucun changement pour lui.
+
   v1.21 — 2026-12-21
     - Dans "Équipes", chaque équipe affiche maintenant, juste à côté, depuis
       combien de semaines ses deux joueurs ne se sont pas retrouvés
@@ -291,6 +306,10 @@
   .btn.secondary.swap-on { border-color: var(--accent); color: var(--accent); background: rgba(184,245,60,0.08); }
   .team-row .team-since { font-family: 'DM Sans', sans-serif; font-size: 11px; color: var(--muted); text-align: right; line-height: 1.3; }
   .team-row .team-since.recent { color: var(--warn, #ffb347); }
+  .team-row .team-since .team-stats { color: var(--muted); font-size: 10px; margin-top: 2px; }
+  #recent-detail { margin-top: 4px; }
+  #recent-detail .rd-title { margin-top: 2px; }
+  #recent-detail .rd-line.recent { color: var(--warn, #ffb347); }
   .weeks-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--muted); }
   .weeks-row select { width: auto; background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 13px; }
   .team-row .remove-team { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 8px; }
@@ -394,7 +413,7 @@
   <header>
     <div>
       <h1>SAISIE DES MATCHS</h1>
-      <p>Padel Mardi — équipes &amp; résultats</p>
+      <p id="app-subtitle">Padel Mardi — équipes &amp; résultats</p>
     </div>
     <button class="admin-btn" id="lock-btn" onclick="toggleAdmin()">🔒 Admin</button>
   </header>
@@ -430,6 +449,7 @@
       </div>
       <div class="hint" id="strategy-hint"></div>
       <div class="hint" id="recent-hint"></div>
+      <div class="hint" id="recent-detail"></div>
       <div class="hint" id="swap-hint" style="display:none"></div>
     </div>
 
@@ -469,21 +489,95 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="config.js"></script>
 <script>
-const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyD1GKvFGYwgyu7qxSSXlyMG06A0wHnHJoU",
-  authDomain: "padel-tracker-ecd0f.firebaseapp.com",
-  projectId: "padel-tracker-ecd0f",
-};
-firebase.initializeApp(FIREBASE_CONFIG);
+/* ── Configuration du groupe ─────────────────────────────────────────────
+   Les valeurs propres à un groupe (base Firebase, nom, jour de séance, mot de
+   passe admin, présence du bot) se règlent dans config.js, pas ici. Sans
+   config.js, ce sont les valeurs ci-dessous qui s'appliquent.               */
+(function () {
+  /*CFG-DEFAULTS*/
+  var DEFAULTS = {
+    groupName: 'Padel Mardi',
+    headerTitle: 'LE RDV PADEL DU MARDI',
+    sessionLabel: 'Mardi au Padel',
+    sessionWeekday: 2,            // 0 = dimanche ... 6 = samedi (2 = mardi)
+    clubLabel: 'Country Club',
+    bot: true,                    // false : masque les onglets/liens de réservation automatique
+    adminPassword: '0350',
+    requireAdminPassword: false,
+    collection: 'padel',
+    docId: 'tracker',
+    firebase: {
+      apiKey: "AIzaSyD1GKvFGYwgyu7qxSSXlyMG06A0wHnHJoU",
+      authDomain: "padel-tracker-ecd0f.firebaseapp.com",
+      projectId: "padel-tracker-ecd0f",
+      storageBucket: "padel-tracker-ecd0f.firebasestorage.app",
+      messagingSenderId: "867319564709",
+      appId: "1:867319564709:web:760be2a8e25e07e263c04c"
+    }
+  };
+  /*END-CFG-DEFAULTS*/
+  var user = window.PADEL_CONFIG;                 // ce que config.js a défini (undefined s'il n'a pas été chargé)
+  var c = window.PADEL_CONFIG = Object.assign({}, DEFAULTS, user || {});
+  var bad = [], miss = [];
+  var f = c.firebase || {};
+  ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'].forEach(function (k) {
+    if (!f[k] || /A_REMPLIR/.test(String(f[k]))) miss.push('firebase.' + k);
+  });
+  if (miss.length) bad.push('la configuration Firebase (bloc "firebase")');
+  if (c.requireAdminPassword && (!c.adminPassword || c.adminPassword === 'CHANGE-MOI')) { bad.push('un mot de passe admin ("adminPassword")'); miss.push('adminPassword'); }
+  if (bad.length) {
+    window.__PADEL_CONFIG_ERROR = bad.join(' et ');
+    var url = new URL('config.js', location.href).href;
+    var box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#111;color:#eee;font:16px/1.5 sans-serif;padding:32px;overflow:auto';
+    box.innerHTML = '<h2 style="margin:0 0 12px">Configuration incompl\u00e8te</h2>'
+      + '<p>Ouvre le fichier <b>config.js</b> et renseigne : ' + window.__PADEL_CONFIG_ERROR + '.</p>'
+      + '<pre id="cfg-diag" style="white-space:pre-wrap;background:#1c1c1c;border:1px solid #333;border-radius:8px;padding:12px;font:13px/1.5 monospace;color:#ccc">Diagnostic en cours\u2026</pre>'
+      + '<p style="color:#999">Le guide d\u2019installation du kit explique o\u00f9 trouver ces valeurs.</p>';
+    document.body.appendChild(box);
+    var lines = [];
+    lines.push('Adresse attendue de config.js : ' + url);
+    lines.push(user ? 'config.js a \u00e9t\u00e9 charg\u00e9. Cl\u00e9s trouv\u00e9es : ' + Object.keys(user).join(', ') : 'config.js n\u2019a PAS \u00e9t\u00e9 pris en compte par la page (introuvable ou erreur dans le fichier).');
+    lines.push('Valeurs manquantes ou non remplies : ' + miss.join(', '));
+    var out = document.getElementById('cfg-diag');
+    out.textContent = lines.join('\n');
+    if (/^https?:/.test(location.protocol)) {
+      fetch(url + '?diag=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) { lines.push('Test direct du fichier : ERREUR HTTP ' + r.status + ' \u2192 le fichier n\u2019existe pas \u00e0 cette adresse. Il doit \u00eatre dans le m\u00eame dossier que cette page (attention aux majuscules).'); return; }
+        return r.text().then(function (t) {
+          lines.push('Test direct du fichier : trouv\u00e9 (' + t.length + ' caract\u00e8res).');
+          try { new Function(t); lines.push('Syntaxe du fichier : correcte.'); if (!user) lines.push('\u2192 Le fichier est bon sur le serveur mais pas utilis\u00e9 par la page : vide le cache du navigateur ou ajoute ?v=2 \u00e0 l\u2019adresse de la page.'); }
+          catch (e) { lines.push('Syntaxe du fichier : ERREUR \u2192 ' + e.message + ' (v\u00e9rifie les guillemets, les virgules et les accolades).'); }
+        });
+      }).catch(function (e) { lines.push('Test direct du fichier impossible : ' + e.message); })
+        .then(function () { out.textContent = lines.join('\n'); });
+    }
+  }
+})();
+</script>
+<script>
+const CFG = window.PADEL_CONFIG;
+if (window.__PADEL_CONFIG_ERROR) throw new Error('Configuration incomplète : ' + window.__PADEL_CONFIG_ERROR);
+firebase.initializeApp(CFG.firebase);
 const db = firebase.firestore();
 
-const APP_VERSION = 'v1.21';
-const APP_VERSION_DATE = '2026-12-21';
+(function applyGroupConfig() {
+  document.title = CFG.groupName + ' — Saisie des matchs';
+  var mt = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (mt) mt.setAttribute('content', CFG.groupName);
+  var sp = document.getElementById('app-subtitle'); if (sp) sp.textContent = CFG.groupName + ' — équipes & résultats';
+  if (CFG.bot === false) {
+    document.body.classList.add('no-bot');
+    document.querySelectorAll('a[href="padel-bots.html"]').forEach(function (a) { a.remove(); });
+  }
+})();
+const APP_VERSION = 'v1.23';
+const APP_VERSION_DATE = '2026-12-28';
 document.getElementById('app-version').textContent = APP_VERSION + ' — ' + APP_VERSION_DATE;
-const docRef = db.collection("padel").doc("tracker");
+const docRef = db.collection(CFG.collection).doc(CFG.docId);
 
-const ADMIN_PWD = '0350'; // même mot de passe que le tracker principal
+const ADMIN_PWD = CFG.adminPassword; // même mot de passe que le tracker principal (config.js)
 
 let state = { players: [], sessions: [], matches: [] };
 let presentPlayers = [];      // joueurs cochés pour la séance
@@ -985,13 +1079,16 @@ function renderTeams() {
   list.classList.toggle('swap-mode', swapMode);
   let since = [];
   try { if (state.matches && state.matches.length) since = teamSinceDays(document.getElementById('session-select').value, teams); } catch (e) { console.error('teamSinceDays:', e); }
+  let statsLines = [];
+  try { if (state.matches && state.matches.length) statsLines = teamStatsLines(document.getElementById('session-select').value, teams); } catch (e) { console.error('teamStatsLines:', e); }
   list.innerHTML = teams.map((t, i) =>
     '<div class="team-row"><div class="team-label">Équipe ' + (i+1) + '</div>'
     + '<div class="team-players" style="color:' + TEAM_COLORS[i % TEAM_COLORS.length] + '">'
     +   t.players.map((p, k) => '<span class="tp' + (swapSel && swapSel.i === i && swapSel.k === k ? ' sel' : '') + '"'
           + (swapMode ? ' onclick="swapPick(' + i + ',' + k + ')"' : '') + '>' + p + '</span>').join(' + ')
     + '</div>'
-    + (since[i] !== undefined ? '<div class="team-since' + (getPartnerWeeks() > 0 && isRecentDays(since[i]) ? ' recent' : '') + '">' + sinceText(since[i]) + '</div>' : '')
+    + (since[i] !== undefined ? '<div class="team-since' + (getPartnerWeeks() > 0 && isRecentDays(since[i]) ? ' recent' : '') + '"><div>' + sinceText(since[i]) + '</div>'
+        + (statsLines[i] ? '<div class="team-stats">' + statsLines[i] + '</div>' : '') + '</div>' : '')
     + '<button class="remove-team" onclick="removeTeam(' + i + ')" title="Dissoudre">✕</button></div>'
   ).join('');
   renderAvailableGrid();
@@ -1297,12 +1394,79 @@ function sinceText(days) {
   if (days <= 0) return 'Ensemble : cette séance';
   return 'Ensemble : il y a ' + Math.ceil(days / 7) + ' sem.';
 }
+// Bilan de chaque duo sur tout l'historique jusqu'à la date : matchs réellement
+// joués (score saisi), victoires, défaites, nuls. Même exclusion que pour la
+// dernière date : les matchs programmés pour les équipes actuelles ne comptent pas.
+function teamTogetherStats(date, teamsArr) {
+  const st = teamsArr.map(t => t.players.length === 2 ? { n: 0, w: 0, l: 0, d: 0 } : undefined);
+  const byKey = new Map();
+  teamsArr.forEach((t, i) => { if (st[i]) byKey.set(pairKey(t.players[0], t.players[1]), st[i]); });
+  (state.matches || []).forEach(m => {
+    if (!m.sessionDate || !date || m.sessionDate > date || !Array.isArray(m.score)) return;
+    const keyOf = t => { const u = [...new Set(t || [])]; return u.length === 2 ? pairKey(u[0], u[1]) : null; };
+    const k1 = keyOf(m.team1), k2 = keyOf(m.team2);
+    if (m.sessionDate === date && k1 && k2 && byKey.has(k1) && byKey.has(k2)) return;
+    const a = Number(m.score[0]), b = Number(m.score[1]);
+    if (isNaN(a) || isNaN(b)) return;
+    [[k1, a, b], [k2, b, a]].forEach(([k, f, g]) => {
+      const o = k && byKey.get(k);
+      if (!o) return;
+      o.n++;
+      if (f > g) o.w++; else if (f < g) o.l++; else o.d++;
+    });
+  });
+  return st;
+}
+const fmtDateShort = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(2, 4);
+// Une ligne par équipe (chaîne vide si le duo n'a encore aucun match joué).
+function teamStatsLines(date, teamsArr) {
+  const st = teamTogetherStats(date, teamsArr);
+  const last = lastPartneredDates(date, teamsArr);
+  return teamsArr.map((t, i) => {
+    const o = st[i];
+    if (!o || !o.n) return '';
+    const parts = [o.n + (o.n > 1 ? ' matchs' : ' match') + ' ensemble', o.w + ' V', o.l + ' D'];
+    if (o.d) parts.push(o.d + ' N');
+    const d = last.get(pairKey(t.players[0], t.players[1]));
+    if (d) parts.push(d === date ? 'dernier : cette séance' : 'dernier le ' + fmtDateShort(d));
+    return parts.join(' · ');
+  });
+}
+function weeksAgoText(days) {
+  if (days === null || days === undefined) return 'jamais';
+  if (days <= 0) return 'cette séance';
+  return 'il y a ' + Math.ceil(days / 7) + ' sem.';
+}
+// Liste "Dernière fois ensemble" sous le message de vérification : du duo le
+// plus récent au plus ancien, les duos jamais associés en dernier.
+function renderRecentDetail() {
+  const el = document.getElementById('recent-detail');
+  if (!el) return;
+  el.textContent = '';
+  const date = document.getElementById('session-select').value;
+  if (!teams.length || !date || !(state.matches && state.matches.length)) return;
+  const since = teamSinceDays(date, teams);
+  const rows = teams.map((t, i) => ({ t, d: since[i] })).filter(r => r.d !== undefined);
+  if (!rows.length) return;
+  rows.sort((x, y) => (x.d === null ? 1e9 : x.d) - (y.d === null ? 1e9 : y.d));
+  const title = document.createElement('div');
+  title.className = 'rd-title';
+  title.textContent = 'Dernière fois ensemble, du plus récent au plus ancien :';
+  el.appendChild(title);
+  rows.forEach(r => {
+    const line = document.createElement('div');
+    line.className = 'rd-line' + (getPartnerWeeks() > 0 && isRecentDays(r.d) ? ' recent' : '');
+    line.textContent = r.t.players.join(' + ') + ' — ' + weeksAgoText(r.d);
+    el.appendChild(line);
+  });
+}
 function recentRepeatsForTeams(date, teamsArr) {
   const since = teamSinceDays(date, teamsArr);
   return teamsArr.filter((t, i) => getPartnerWeeks() > 0 && isRecentDays(since[i])).map(t => t.players);
 }
 
 function renderRecentHint() {
+  try { renderRecentDetail(); } catch (e) { console.error('renderRecentDetail:', e); }
   const el = document.getElementById('recent-hint');
   if (!el) return;
   const date = document.getElementById('session-select').value;
