@@ -4,6 +4,10 @@
 <!--
   PADEL BOTS — Historique des versions
   ─────────────────────────────────────────
+  v3.1 — 2026-12-28
+    Barre du haut : bouton flèche "←" à gauche (toujours visible, même quand
+    la barre défile) pour revenir à la page Suivi sans fermer la fenêtre.
+
   v3.0 — 2026-11-02
     La page ne part plus de 3 comptes fixes : elle liste les VRAIES tâches du
     dossier du Planificateur Windows, telles que le veilleur (bot_watcher.py
@@ -187,6 +191,9 @@
   .app-nav a.app-nav-admin { display: none; }
   .app-nav a.app-nav-admin.show { display: flex; }
   .app-nav-right { margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 0 8px; flex-shrink: 0; }
+  .app-nav { padding-left: 0; }
+  .app-nav a.app-back { position: sticky; left: 0; z-index: 2; flex-shrink: 0; align-self: stretch; min-width: 48px; justify-content: center; padding: 0 12px; margin: 0 4px 0 0; color: var(--accent); background: var(--surface); border-right: 1px solid var(--border); border-bottom-color: transparent; }
+  .app-nav a.app-back:hover, .app-nav a.app-back:active { color: var(--text); }
   #install-btn { display: none; background: rgba(184,245,60,0.08); border: 1px solid var(--accent); color: var(--accent); font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 1px; padding: 5px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
   #install-btn:hover { background: rgba(184,245,60,0.16); }
 </style>
@@ -194,6 +201,7 @@
 <body class="locked">
 
 <nav class="app-nav">
+  <a href="Padel-tracke-firebase.html" class="app-back" aria-label="Retour au suivi" title="Retour au suivi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></a>
   <a href="Padel-tracke-firebase.html">🏠 Suivi</a>
   <a href="padel-inscription.html">📝 Inscription</a>
   <a href="padel-matchs.html" class="app-nav-admin">🎾 Matchs</a>
@@ -280,8 +288,8 @@ const db = firebase.firestore();
 const DOC_REF = db.collection("padel").doc("tracker");
 const ADMIN_PWD = '0350'; // même mot de passe que le tracker principal
 
-const APP_VERSION = 'v3.0';
-const APP_VERSION_DATE = '2026-11-02';
+const APP_VERSION = 'v3.1';
+const APP_VERSION_DATE = '2026-12-28';
 document.getElementById('app-version').textContent = APP_VERSION + ' — ' + APP_VERSION_DATE;
 
 const TRIGGER_TYPES = [
